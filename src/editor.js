@@ -135,10 +135,10 @@ function buildDecorations(view, basePath) {
         ranges.push(Decoration.mark({ class: "cv-heading cv-h" + heading[1].length }).range(markerEnd, line.to));
       }
 
-      const imagePattern = /!?\\[\\[([^\\]|]+)(?:\\|([^\\]]+))?\\]\\]/g;
+      const imagePattern = /!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
       let image;
       while ((image = imagePattern.exec(text))) {
-        const rawPath = image[1].trim().replace(/\\\\/g, "/");
+        const rawPath = image[1].trim().replace(/\\/g, "/");
         const prefixes = ["assets/随手贴/", "随手贴/assets/随手贴/"];
         const prefix = prefixes.find(value => rawPath.startsWith(value));
         if (!prefix && rawPath.includes("/")) continue;
@@ -146,7 +146,7 @@ function buildDecorations(view, basePath) {
         if (!filename || filename.includes("/") || filename.includes("..")) continue;
         const from = line.from + image.index;
         const to = from + image[0].length;
-        const isImage = /\\.(png|jpe?g|webp|gif|avif)$/i.test(filename);
+        const isImage = /\.(png|jpe?g|webp|gif|avif)$/i.test(filename);
         if (isImage && image[0].startsWith("![["))
           ranges.push(Decoration.replace({ widget: new ImageWidget(rawPath, filename, basePath), block: true }).range(from, to));
         else
