@@ -67,7 +67,7 @@ button { font: inherit; cursor: pointer; }
 .cv-attachment-card { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin: 4px 3px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--accent-soft); vertical-align: middle; font-size: 12px; }
 .cv-attachment-icon { display: grid; place-items: center; min-width: 30px; height: 28px; padding: 0 4px; border-radius: 6px; background: var(--panel); color: var(--accent); font-size: 9px; font-weight: 800; }
 .cv-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(48vw, 360px); color: var(--text); }
-.cv-attachment-save, .cv-attachment-remove { flex: 0 0 auto; border: 0; background: transparent; color: var(--accent); text-decoration: none; font-size: 11px; padding: 3px 4px; }
+.cv-attachment-save, .cv-attachment-copy, .cv-attachment-remove { flex: 0 0 auto; border: 0; background: transparent; color: var(--accent); text-decoration: none; font-size: 11px; padding: 3px 4px; }
 .cv-attachment-remove { color: var(--danger); }
 .cv-attachment-save:hover, .cv-attachment-remove:hover { text-decoration: underline; }
 .upload-button { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
