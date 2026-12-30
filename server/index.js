@@ -103,7 +103,9 @@ const upload = multer({
   storage: memoryStorage,
   limits: { fileSize: MAX_IMAGE_MB * 1024 * 1024, files: 1 },
   fileFilter(_req, file, cb) {
-    const ext = path.extname(file.originalname).toLowerCase();\n    const expected = IMAGE_MIMES.get(file.mimetype);\n    cb(null, Boolean(expected) && (ext === expected || (expected === ".jpg" && ext === ".jpeg")));
+    const ext = path.extname(file.originalname).toLowerCase();
+    const expected = IMAGE_MIMES.get(file.mimetype);
+    cb(null, Boolean(expected) && (ext === expected || (expected === ".jpg" && ext === ".jpeg")));
   }
 });
 const uploadAttachment = multer({
