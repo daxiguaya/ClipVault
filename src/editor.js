@@ -67,6 +67,48 @@ class ImageWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
+class AttachmentWidget extends WidgetType {
+  constructor(filename, basePath) {
+    super();
+    this.filename = filename;
+    this.basePath = basePath;
+  }
+  eq(other) { return other.filename === this.filename && other.basePath === this.basePath; }
+  toDOM(view) {
+    const card = document.createElement("span");
+    card.className = "cv-attachment-card";
+    const icon = document.createElement("span");
+    icon.className = "cv-attachment-icon";
+    icon.textContent = this.filename.split(".").pop().toUpperCase().slice(0, 4);
+    const name = document.createElement("span");
+    name.className = "cv-attachment-name";
+    name.textContent = this.filename;
+    const save = document.createElement("a");
+    save.className = "cv-attachment-save";
+    save.textContent = "下载/保存";
+    save.href = this.basePath + "api/attachments/" + encodeURIComponent(this.filename);
+    save.download = this.filename;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "cv-attachment-remove";
+    remove.textContent = "删除";
+    remove.addEventListener("mousedown", event => event.preventDefault());
+    remove.addEventListener("click", () => {
+      const text = view.state.doc.toString();
+      const token = "[[" + this.filename + "]]";
+      let from = text.indexOf("!" + token);
+      let length = token.length + 1;
+      if (from < 0) { from = text.indexOf(token); length = token.length; }
+      if (from < 0) return;
+      view.dispatch({ changes: { from, to: from + length, insert: "" } });
+      window.dispatchEvent(new CustomEvent("clipvault:attachment-delete", { detail: { filename: this.filename } }));
+    });
+    card.append(icon, name, save, remove);
+    return card;
+  }
+  ignoreEvent() { return true; }
+}
+
 function findImageToken(documentText, relativePath) {
   const escaped = relativePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = new RegExp("!\\[\\[" + escaped + "(?:\\|[^\\]]*)?\\]\\]").exec(documentText);
@@ -93,10 +135,10 @@ function buildDecorations(view, basePath) {
         ranges.push(Decoration.mark({ class: "cv-heading cv-h" + heading[1].length }).range(markerEnd, line.to));
       }
 
-      const imagePattern = /!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+      const imagePattern = /!?\\[\\[([^\\]|]+)(?:\\|([^\\]]+))?\\]\\]/g;
       let image;
       while ((image = imagePattern.exec(text))) {
-        const rawPath = image[1].trim().replace(/\\/g, "/");
+        const rawPath = image[1].trim().replace(/\\\\/g, "/");
         const prefixes = ["assets/随手贴/", "随手贴/assets/随手贴/"];
         const prefix = prefixes.find(value => rawPath.startsWith(value));
         if (!prefix && rawPath.includes("/")) continue;
@@ -104,7 +146,11 @@ function buildDecorations(view, basePath) {
         if (!filename || filename.includes("/") || filename.includes("..")) continue;
         const from = line.from + image.index;
         const to = from + image[0].length;
-        ranges.push(Decoration.replace({ widget: new ImageWidget(rawPath, filename, basePath), block: true }).range(from, to));
+        const isImage = /\\.(png|jpe?g|webp|gif|avif)$/i.test(filename);
+        if (isImage && image[0].startsWith("![["))
+          ranges.push(Decoration.replace({ widget: new ImageWidget(rawPath, filename, basePath), block: true }).range(from, to));
+        else
+          ranges.push(Decoration.replace({ widget: new AttachmentWidget(filename, basePath) }).range(from, to));
       }
 
       const patterns = [
