@@ -78,7 +78,7 @@ const mockDsm = createServer(async (req, res) => {
     assert.equal(getField("version"), "3");
     assert.equal(getField("method"), "upload");
     const uploadPath = getField("path");
-    const filename = raw.match(/name="file"; filename="([^"]+)"/)?.[1];
+    const filename = rawUtf8.match(/name="file"; filename="([^"]+)"/)?.[1];
     assert.ok(filename);
     requests.push({ method: "upload-file", path: uploadPath, filename, raw });
     if (uploadPath !== "/homes/test-user/ClipVault" && failNextAssetUpload) {
