@@ -58,8 +58,8 @@ function toast(message) {
 function updateStats() {
   const value = editor?.getValue() || "";
   const chars = [...value].length;
-  const images = (value.match(/!\[\[/g) || []).length;
-  statsEl.textContent = chars.toLocaleString("zh-CN") + " 字符 · " + images + " 张图片";
+  const attachments = (value.match(/!?\[\[/g) || []).length;
+  statsEl.textContent = chars.toLocaleString("zh-CN") + " 字符 · " + attachments + " 个附件";
 }
 async function getDocument() {
   const response = await fetch(api("document"), { cache: "no-store" });
@@ -184,7 +184,7 @@ async function addFiles(files) {
     editor.insertAtSelection("\n" + markdown.join("\n") + "\n");
     toast(files.length === 1 ? "附件已添加并自动保存" : files.length + " 个附件已添加并自动保存");
   } catch (error) {
-    if (markdown.length) editor.insertAtSelection("\\n" + markdown.join("\\n") + "\\n");
+    if (markdown.length) editor.insertAtSelection("\n" + markdown.join("\n") + "\n");
     toast(markdown.length ? error.message + "；已成功添加的附件已保留" : error.message);
     status("error", "附件添加失败");
   }
