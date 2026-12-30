@@ -11,7 +11,7 @@ app.innerHTML = `
       <div class="brand"><span class="brand-mark">贴</span><div><h1>随手贴</h1><p>跨设备 · Markdown · 自动保存</p></div></div>
       <div class="top-actions">
         <span id="save-state" class="save-state"><i></i>正在连接</span>
-        <button id="clear-all" class="icon-button" type="button" title="清空全部内容" aria-label="清空全部内容">清空</button>
+        <button id="upload-attachment" class="icon-button upload-button" type="button">＋ 附件</button><input id="attachment-input" type="file" multiple hidden accept=".pdf,.txt,.md,.csv,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.json,.xml,.yaml,.yml,.zip,.7z,.rar,.tar,.gz,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.mkv,.webm,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.heic"><button id="clear-all" class="icon-button" type="button" title="清空全部内容" aria-label="清空全部内容">清空</button>
       </div>
     </header>
     <section id="conflict" class="conflict hidden" role="alert">
@@ -39,6 +39,7 @@ let saveAgain = false;
 let saveTimer;
 let toastTimer;
 let pendingImageDeletes = new Set();
+let pendingAttachmentDeletes = new Set();
 let cleanupUnusedAfterSave = false;
 let remoteConflict = null;
 let saveFailureNotified = false;
@@ -110,6 +111,11 @@ async function saveDocument() {
         if (!deleted.ok && deleted.status !== 404) toast("有图片仍被引用，未删除附件");
       }
       pendingImageDeletes.clear();
+      for (const filename of pendingAttachmentDeletes) {
+        const deleted = await fetch(api("attachments/" + encodeURIComponent(filename)), { method: "DELETE" });
+        if (!deleted.ok && deleted.status !== 404) toast("附件仍被引用，未删除");
+      }
+      pendingAttachmentDeletes.clear();
       if (cleanupUnusedAfterSave) {
         await fetch(api("images-unused"), { method: "DELETE" });
         cleanupUnusedAfterSave = false;
@@ -140,13 +146,37 @@ async function loadRemote(force = false) {
   status("saved", "已同步");
   updateStats();
 }
-async function uploadPastedImage(file) {
+async function uploadFile(file) {
+  const isImage = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"].includes(file.type);
   const form = new FormData();
-  form.append("image", file, file.name || "pasted-image");
-  const response = await fetch(api("images"), { method: "POST", body: form });
+  if (isImage) {
+    form.append("image", file, file.name || "pasted-image");
+    const response = await fetch(api("images"), { method: "POST", body: form });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "图片添加失败");
+    return result.markdown;
+  }
+  form.append("attachment", file, file.name || "attachment");
+  const response = await fetch(api("attachments"), { method: "POST", body: form });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "图片粘贴失败");
+  if (!response.ok) throw new Error(result.error || "附件添加失败");
   return result.markdown;
+}
+async function addFiles(files) {
+  if (!editor || !files.length) return;
+  if (remoteConflict) return toast("存在修改冲突，请先处理后再添加附件");
+  try {
+    const markdown = [];
+    for (const file of files) {
+      status("saving", "正在添加附件");
+      markdown.push(await uploadFile(file));
+    }
+    editor.insertAtSelection("\n" + markdown.join("\n") + "\n");
+    toast(files.length === 1 ? "附件已添加并自动保存" : files.length + " 个附件已添加并自动保存");
+  } catch (error) {
+    toast(error.message);
+    status("error", "附件添加失败");
+  }
 }
 
 async function initializeEditor() {
@@ -169,23 +199,37 @@ async function initializeEditor() {
 initializeEditor();
 
 document.querySelector("#editor").addEventListener("paste", async (event) => {
-  const items = [...(event.clipboardData?.items || [])];
-  const images = items.map(item => item.kind === "file" ? item.getAsFile() : null).filter(file => file && file.type.startsWith("image/"));
-  if (!images.length) return;
-  event.preventDefault();
-  if (remoteConflict) return toast("存在修改冲突，请先处理后再粘贴");
-  try {
-    const markdownParts = [];
-    for (const image of images) markdownParts.push(await uploadPastedImage(image));
-    editor.insertAtSelection("\n" + markdownParts.join("\n") + "\n");
-    toast(images.length > 1 ? "图片已粘贴并保存" : "图片已粘贴并保存");
-  } catch (error) {
-    toast(error.message);
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+  const files = [...(clipboard.files || [])];
+  if (!files.length) {
+    for (const item of [...(clipboard.items || [])]) {
+      if (item.kind === "file") {
+        const file = item.getAsFile();
+        if (file) files.push(file);
+      }
+    }
   }
+  if (!files.length) return;
+  event.preventDefault();
+  await addFiles(files);
+});
+
+document.querySelector("#upload-attachment").addEventListener("click", () => {
+  if (remoteConflict) return toast("请先处理修改冲突");
+  document.querySelector("#attachment-input").click();
+});
+document.querySelector("#attachment-input").addEventListener("change", async event => {
+  await addFiles([...event.target.files]);
+  event.target.value = "";
 });
 
 window.addEventListener("clipvault:image-delete", event => {
   pendingImageDeletes.add(event.detail.filename);
+  scheduleSave();
+});
+window.addEventListener("clipvault:attachment-delete", event => {
+  pendingAttachmentDeletes.add(event.detail.filename);
   scheduleSave();
 });
 window.addEventListener("clipvault:notice", event => toast(event.detail));
