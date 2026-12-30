@@ -63,7 +63,7 @@ class ImageWidget extends WidgetType {
     wrap.append(tools);
     return wrap;
   }
-  ignoreEvent() { return false; }
+  ignoreEvent() { return true; }
 }
 
 function findImageToken(documentText, relativePath) {
