@@ -50,6 +50,11 @@ class ImageWidget extends WidgetType {
         window.dispatchEvent(new CustomEvent("clipvault:notice", { detail: error.message }));
       }
     });
+    const save = document.createElement("a");
+    save.href = img.src;
+    save.download = this.filename;
+    save.className = "cv-image-save";
+    save.textContent = "保存图片";
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "删除图片";
@@ -60,7 +65,7 @@ class ImageWidget extends WidgetType {
       view.dispatch({ changes: { from: found.from, to: found.to, insert: "" } });
       window.dispatchEvent(new CustomEvent("clipvault:image-delete", { detail: { filename: this.filename } }));
     });
-    tools.append(copy, remove);
+    tools.append(copy, save, remove);
     wrap.append(tools);
     return wrap;
   }
