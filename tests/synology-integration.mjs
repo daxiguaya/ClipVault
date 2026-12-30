@@ -73,7 +73,8 @@ const mockDsm = createServer(async (req, res) => {
   if (contentType.startsWith("multipart/form-data")) {
     assert.equal(url.searchParams.get("_sid"), "mock-sid");
     const raw = body.toString("latin1");
-    const getField = name => raw.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]+)'))?.[1];
+    const rawUtf8 = body.toString("utf8");
+    const getField = name => rawUtf8.match(new RegExp('name="' + name + '"\\r\\n\\r\\n([^\\r]+)'))?.[1];
     assert.equal(getField("api"), "SYNO.FileStation.Upload");
     assert.equal(getField("version"), "3");
     assert.equal(getField("method"), "upload");
