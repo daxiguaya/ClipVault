@@ -67,25 +67,46 @@ async function ensureStorage() {
     await fs.writeFile(DOC_PATH, "# 随手贴\n\n", { encoding: "utf8", flag: "wx" });
   }
 }
+// Serialize all ClipVault document writes in this Node process. The hash check
+// and atomic rename must not interleave with another API write.
+let documentWriteQueue = Promise.resolve();
 async function writeDocument(content, expectedHash) {
-  const before = await readDocument();
-  const beforeHash = sha(before);
-  if (beforeHash !== expectedHash) {
-    return { conflict: true, content: before, hash: beforeHash };
+  let release;
+  const previousWrite = documentWriteQueue;
+  documentWriteQueue = new Promise(resolve => { release = resolve; });
+  await previousWrite;
+
+  let temp = "";
+  try {
+    const before = await readDocument();
+    const beforeHash = sha(before);
+    if (beforeHash !== expectedHash) {
+      return { conflict: true, content: before, hash: beforeHash };
+    }
+
+    temp = DOC_PATH + ".clipvault-" + crypto.randomUUID() + ".tmp";
+    await fs.writeFile(temp, content, "utf8", { flag: "wx" });
+
+    // Recheck after writing the temporary file. This also detects ordinary
+    // external edits that happen while the temporary file is being written.
+    const latest = await readDocument();
+    const latestHash = sha(latest);
+    if (latestHash !== expectedHash) {
+      return { conflict: true, content: latest, hash: latestHash };
+    }
+
+    await fs.rename(temp, DOC_PATH);
+    temp = "";
+    const hash = sha(content);
+    lastSeenHash = hash;
+    pendingExternalHash = "";
+    pendingExternalCount = 0;
+    broadcast({ type: "document", hash, modifiedAt: Date.now() });
+    return { conflict: false, hash };
+  } finally {
+    if (temp) await fs.rm(temp, { force: true }).catch(() => {});
+    release();
   }
-  const temp = DOC_PATH + ".clipvault-" + crypto.randomUUID() + ".tmp";
-  await fs.writeFile(temp, content, "utf8");
-  const latest = await readDocument();
-  const latestHash = sha(latest);
-  if (latestHash !== expectedHash) {
-    await fs.rm(temp, { force: true });
-    return { conflict: true, content: latest, hash: latestHash };
-  }
-  await fs.rename(temp, DOC_PATH);
-  const hash = sha(content);
-  lastSeenHash = hash;
-  broadcast({ type: "document", hash, modifiedAt: Date.now() });
-  return { conflict: false, hash };
 }
 function markdownImageReference(filename) {
   return filename;
