@@ -11,17 +11,17 @@
     "check": "node --check server/index.js && node --check src/main.js && node --check src/editor.js"
   },
   "dependencies": {
-    "@codemirror/commands": "^6.8.1",
-    "@codemirror/lang-markdown": "^6.3.2",
-    "@codemirror/language": "^6.11.0",
-    "@codemirror/state": "^6.5.2",
-    "@codemirror/view": "^6.38.1",
     "express": "^5.1.0",
     "multer": "^2.0.2",
     "ws": "^8.18.3"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
-    "vite": "^6.3.5"
+    "vite": "^6.3.5",
+    "@codemirror/commands": "^6.8.1",
+    "@codemirror/lang-markdown": "^6.3.2",
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/state": "^6.5.2",
+    "@codemirror/view": "^6.38.1"
   }
 }
