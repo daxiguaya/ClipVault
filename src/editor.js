@@ -89,8 +89,8 @@ function buildDecorations(view, basePath) {
       while ((image = imagePattern.exec(text))) {
         const rawPath = image[1].trim().replace(/\\/g, "/");
         const prefix = "assets/随手贴/";
-        if (!rawPath.startsWith(prefix)) continue;
-        const filename = rawPath.slice(prefix.length);
+        if (!rawPath.startsWith(prefix) && rawPath.includes("/")) continue;
+        const filename = rawPath.startsWith(prefix) ? rawPath.slice(prefix.length) : rawPath;
         if (!filename || filename.includes("/") || filename.includes("..")) continue;
         const from = line.from + image.index;
         const to = from + image[0].length;
