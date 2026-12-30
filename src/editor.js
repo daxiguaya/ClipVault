@@ -93,6 +93,25 @@ class AttachmentWidget extends WidgetType {
     save.textContent = "下载/保存";
     save.href = this.basePath + "api/attachments/" + encodeURIComponent(this.filename);
     save.download = this.filename;
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "cv-attachment-copy";
+    copy.textContent = "复制";
+    copy.addEventListener("mousedown", event => event.preventDefault());
+    copy.addEventListener("click", async () => {
+      try {
+        if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("当前浏览器不支持复制此类附件，请使用下载/保存");
+        const response = await fetch(save.href);
+        if (!response.ok) throw new Error("附件读取失败");
+        const blob = await response.blob();
+        const mime = blob.type || "application/octet-stream";
+        await navigator.clipboard.write([new ClipboardItem({ [mime]: blob })]);
+        copy.textContent = "已复制";
+        setTimeout(() => copy.textContent = "复制", 1200);
+      } catch (error) {
+        window.dispatchEvent(new CustomEvent("clipvault:notice", { detail: error.message + "；可点下载/保存" }));
+      }
+    });
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "cv-attachment-remove";
@@ -108,7 +127,7 @@ class AttachmentWidget extends WidgetType {
       view.dispatch({ changes: { from, to: from + length, insert: "" } });
       window.dispatchEvent(new CustomEvent("clipvault:attachment-delete", { detail: { filename: this.filename } }));
     });
-    card.append(icon, name, save, remove);
+    card.append(icon, name, copy, save, remove);
     return card;
   }
   ignoreEvent() { return true; }
