@@ -209,8 +209,10 @@ async function notifySynologyAssetUpload(filePath, filename) {
 }
 
 async function notifySynologyAssetDelete(filename) {
-  return withSynologyFileStationSession(async (endpoint) => {
-    const response = await fetch(endpoint, {
+  return withSynologyFileStationSession(async (endpoint, sid) => {
+    const deleteUrl = new URL(endpoint);
+    deleteUrl.searchParams.set("_sid", sid);
+    const response = await fetch(deleteUrl, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
