@@ -93,10 +93,13 @@ async function saveDocument() {
   const snapshot = editor.getValue();
   status("saving", "正在保存");
   try {
+    const requestBody = JSON.stringify({ content: snapshot, baseHash });
+    const keepalive = new TextEncoder().encode(requestBody).byteLength <= 60 * 1024;
     const response = await fetch(api("document"), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: snapshot, baseHash })
+      body: requestBody,
+      keepalive
     });
     const result = await response.json();
     if (response.status === 409) {
