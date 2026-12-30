@@ -11,7 +11,7 @@ ClipVault 只挂载 Vault 内的专用子目录，不挂载整个 Vault：
     └── 随手贴/
 ```
 
-Obsidian 附件目录沿用现有设置：`随手贴/assets/随手贴`。新粘贴的图片使用 Obsidian Wikilink 的 basename 形式，例如 `![[20261230-123456-ab12cd34.png]]`，让 Obsidian 按 Vault 内文件名解析；网页端则从配置的附件目录读取同名文件。
+Obsidian 附件目录沿用现有设置：`随手贴/assets/随手贴`。图片使用 `![[文件名.png]]`，其他文件使用 `[[文件名.pdf]]` 等 Wikilink；网页端从配置的附件目录读取同名文件。其他附件在手机上可点「下载/保存」，不依赖浏览器支持将任意文件写入系统剪贴板。
 
 ## 2. 配置
 
@@ -21,7 +21,7 @@ Obsidian 附件目录沿用现有设置：`随手贴/assets/随手贴`。新粘�
 - `APP_PORT`：NAS 主机映射端口，默认 `3088`。
 - `NAS_DATA_PATH`：NAS 上的「随手贴」目录。
 - `CLIPBOARD_FILE`：Markdown 文件名。
-- `ATTACHMENTS_DIR`：相对于挂载目录的图片目录。
+- `ATTACHMENTS_DIR`：相对于挂载目录的附件目录。\n- `MAX_IMAGE_MB`：图片最大体积，默认 20 MB。\n- `MAX_ATTACHMENT_MB`：其他附件最大体积，默认 100 MB。
 
 宿主机目录映射到容器固定的 `/data`。不要把整个 Obsidian Vault 挂载给容器。
 
