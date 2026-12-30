@@ -434,9 +434,8 @@ app.delete(api + "/images/:filename", async (req, res, next) => {
     if (document.includes(markdownImageReference(filename))) {
       return res.status(409).json({ error: "image_still_referenced" });
     }
-    await pendingSynologyAssetUploads.get(filename);
-    await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
-    void scheduleSynologyAssetDelete(filename);
+    const synced = await scheduleSynologyAssetDelete(filename);
+    if (!synced) await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
     res.json({ ok: true });
   } catch (error) { next(error); }
 });
