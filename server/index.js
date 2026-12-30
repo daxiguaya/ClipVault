@@ -13,7 +13,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || "/data");
 const CLIPBOARD_FILE = process.env.CLIPBOARD_FILE || "随手贴.md";
 const ATTACHMENTS_DIR = process.env.ATTACHMENTS_DIR || "assets/随手贴";
 const MAX_IMAGE_MB = Math.max(1, Number(process.env.MAX_IMAGE_MB || 20));
-const MAX_ATTACHMENT_MB = Math.max(MAX_IMAGE_MB, Number(process.env.MAX_ATTACHMENT_MB || 100));
+const MAX_ATTACHMENT_MB = Math.max(1, Number(process.env.MAX_ATTACHMENT_MB || 100));
 const BASE_PATH = normalizeBase(process.env.BASE_PATH || "/clipvault/");
 const DOC_PATH = path.resolve(DATA_DIR, CLIPBOARD_FILE);
 const IMAGE_DIR = path.resolve(DATA_DIR, ATTACHMENTS_DIR);
@@ -103,7 +103,7 @@ const upload = multer({
   storage: memoryStorage,
   limits: { fileSize: MAX_IMAGE_MB * 1024 * 1024, files: 1 },
   fileFilter(_req, file, cb) {
-    cb(null, IMAGE_MIMES.has(file.mimetype) && IMAGE_MIMES.get(file.mimetype) === path.extname(file.originalname).toLowerCase());
+    const ext = path.extname(file.originalname).toLowerCase();\n    const expected = IMAGE_MIMES.get(file.mimetype);\n    cb(null, Boolean(expected) && (ext === expected || (expected === ".jpg" && ext === ".jpeg")));
   }
 });
 const uploadAttachment = multer({
