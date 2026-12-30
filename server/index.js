@@ -160,7 +160,7 @@ app.post(api + "/attachments", uploadAttachment.single("attachment"), async (req
   try {
     if (!req.file) return res.status(415).json({ error: "Unsupported file type. Choose a document, archive, audio, video or image file." });
     const ext = path.extname(req.file.originalname).toLowerCase();
-    const originalName = path.basename(req.file.originalname.replace(/\\\\/g, "/")).replace(/[\\u0000-\\u001f]/g, "").slice(-100) || ("attachment" + ext);
+    const originalName = path.basename(req.file.originalname.replace(/\\/g, "/")).replace(/[\u0000-\u001f]/g, "").slice(-100) || ("attachment" + ext);
     const filename = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14) + "-" + crypto.randomBytes(5).toString("hex") + "-" + originalName;
     await fs.writeFile(safeChild(IMAGE_DIR, filename), req.file.buffer, { flag: "wx" });
     res.status(201).json({
