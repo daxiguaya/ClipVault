@@ -8,7 +8,7 @@ const app = document.querySelector("#app");
 app.innerHTML = `
   <main class="shell">
     <header class="topbar">
-      <div class="brand"><span class="brand-mark">贴</span><div><h1>随手贴</h1><p>跨设备 · Markdown · 自动保存</p></div></div>
+      <div class="brand"><span class="brand-mark">贴</span><div><h1>随手贴</h1><p>文字 · 图片 · 文件 · 自动保存</p></div></div>
       <div class="top-actions">
         <span id="save-state" class="save-state"><i></i>正在连接</span>
         <button id="upload-attachment" class="icon-button upload-button" type="button">＋ 附件</button><input id="attachment-input" type="file" multiple hidden accept=".pdf,.txt,.md,.markdown,.csv,.tsv,.log,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.json,.xml,.yaml,.yml,.ini,.conf,.zip,.7z,.rar,.tar,.gz,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.mkv,.webm,.avi,.3gp,.png,.jpg,.jpeg,.webp,.gif,.avif,.heic"><button id="clear-all" class="icon-button" type="button" title="清空全部内容" aria-label="清空全部内容">清空</button>
@@ -21,7 +21,7 @@ app.innerHTML = `
     <section class="editor-shell">
       <div id="editor" aria-label="随手贴 Markdown 编辑器"></div>
     </section>
-    <footer class="footer"><span id="doc-stats">Markdown 文档</span><span>直接粘贴文字或图片 · 无需上传按钮</span></footer>
+    <footer class="footer"><span id="doc-stats">Markdown 文档</span><span>粘贴文字、图片或文件 · 也可点「＋附件」</span></footer>
   </main>
   <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true"><button id="close-lightbox" type="button" aria-label="关闭">×</button><img id="lightbox-image" alt=""></div>
   <div id="toast" class="toast" aria-live="polite"></div>
