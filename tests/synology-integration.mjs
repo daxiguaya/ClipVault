@@ -156,8 +156,9 @@ try {
   const imageForm = new FormData();
   imageForm.append("image", new Blob([imageBytes], { type: "image/png" }), "test.png");
   const imageResponse = await fetch(base + "/api/images", { method: "POST", body: imageForm });
-  assert.equal(imageResponse.status, 201, await imageResponse.text());
-  const image = await imageResponse.json();
+  const imageText = await imageResponse.text();
+  assert.equal(imageResponse.status, 201, imageText);
+  const image = JSON.parse(imageText);
   const imageDelete = await fetch(base + "/api/images/" + encodeURIComponent(image.filename), { method: "DELETE" });
   assert.equal(imageDelete.status, 200, await imageDelete.text());
 
@@ -177,8 +178,9 @@ try {
   const attachmentForm = new FormData();
   attachmentForm.append("attachment", new Blob([attachmentBytes], { type: "text/plain" }), "notes.txt");
   const attachmentResponse = await fetch(base + "/api/attachments", { method: "POST", body: attachmentForm });
-  assert.equal(attachmentResponse.status, 201, await attachmentResponse.text());
-  const attachment = await attachmentResponse.json();
+  const attachmentText = await attachmentResponse.text();
+  assert.equal(attachmentResponse.status, 201, attachmentText);
+  const attachment = JSON.parse(attachmentText);
   await waitFor(
     () => requests.some(item => item.method === "upload-file" && item.filename === attachment.filename),
     "Attachment upload notification was not received:\n" + appLogs
@@ -195,8 +197,9 @@ try {
   const fallbackForm = new FormData();
   fallbackForm.append("image", new Blob([imageBytes], { type: "image/png" }), "fallback.png");
   const fallbackResponse = await fetch(base + "/api/images", { method: "POST", body: fallbackForm });
-  assert.equal(fallbackResponse.status, 201, "Local upload must survive DSM API failure");
-  const fallback = await fallbackResponse.json();
+  const fallbackText = await fallbackResponse.text();
+  assert.equal(fallbackResponse.status, 201, "Local upload must survive DSM API failure: " + fallbackText);
+  const fallback = JSON.parse(fallbackText);
   const localFallback = await fetch(base + "/api/images/" + encodeURIComponent(fallback.filename));
   assert.equal(localFallback.status, 200, "Locally saved image must remain available after DSM API failure");
   await waitFor(
