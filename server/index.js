@@ -78,7 +78,7 @@ async function writeDocument(content, expectedHash) {
   return { conflict: false, hash };
 }
 function markdownImageReference(filename) {
-  return ATTACHMENTS_DIR.replace(/\\/g, "/") + "/" + filename;
+  return filename;
 }
 let lastSeenHash = "";
 const app = express();
