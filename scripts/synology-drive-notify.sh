@@ -39,7 +39,8 @@ fi
 cleanup() {
     rmdir "$LOCK_DIR" 2>/dev/null || true
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 0' HUP INT TERM
 
 log "Watching: $FILE"
 last_hash=''
