@@ -116,28 +116,20 @@ async function writeDocument(content, expectedHash) {
     release();
   }
 }
-// File Station re-upload is the proven DSM-side notification mechanism for
-// this bind-mounted Markdown file. Keep it optional and server-side only.
-async function notifySynologyDrive(content) {
+// All File Station operations share a short-lived DSM session per job.
+async function withSynologyFileStationSession(operation) {
   const endpoint = new URL(SYNOLOGY_API_URL);
-  if (!["http:", "https:"].includes(endpoint.protocol)) {
-    throw new Error("SYNOLOGY_API_URL must use HTTP or HTTPS");
-  }
+  if (!["http:", "https:"].includes(endpoint.protocol)) throw new Error("SYNOLOGY_API_URL must use HTTP or HTTPS");
 
-  const timeout = () => AbortSignal.timeout(10000);
   const loginResponse = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      api: "SYNO.API.Auth",
-      version: "7",
-      method: "login",
-      account: SYNOLOGY_API_USERNAME,
-      passwd: SYNOLOGY_API_PASSWORD,
-      session: "FileStation",
-      format: "sid"
+      api: "SYNO.API.Auth", version: "7", method: "login",
+      account: SYNOLOGY_API_USERNAME, passwd: SYNOLOGY_API_PASSWORD,
+      session: "FileStation", format: "sid"
     }),
-    signal: timeout(),
+    signal: AbortSignal.timeout(10000),
     redirect: "error"
   });
   const login = await loginResponse.json();
@@ -147,6 +139,25 @@ async function notifySynologyDrive(content) {
 
   const sid = login.data.sid;
   try {
+    return await operation(endpoint, sid);
+  } finally {
+    // Logout is best-effort; never let cleanup failure affect local file operations.
+    fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        api: "SYNO.API.Auth", version: "7", method: "logout",
+        session: "FileStation", _sid: sid
+      }),
+      signal: AbortSignal.timeout(3000),
+      redirect: "error"
+    }).catch(() => {});
+  }
+}
+
+// Re-uploading the exact Markdown content is the proven DSM-side notification.
+async function notifySynologyDrive(content) {
+  return withSynologyFileStationSession(async (endpoint, sid) => {
     const form = new FormData();
     form.append("api", "SYNO.FileStation.Upload");
     form.append("version", "3");
@@ -154,41 +165,106 @@ async function notifySynologyDrive(content) {
     form.append("path", SYNOLOGY_FILESTATION_PATH);
     form.append("create_parents", "false");
     form.append("overwrite", "overwrite");
-    form.append(
-      "file",
-      new Blob([Buffer.from(content, "utf8")], { type: "text/markdown" }),
-      path.basename(CLIPBOARD_FILE)
-    );
+    form.append("file", new Blob([Buffer.from(content, "utf8")], { type: "text/markdown" }), path.basename(CLIPBOARD_FILE));
 
     const uploadUrl = new URL(endpoint);
     uploadUrl.searchParams.set("_sid", sid);
-    const uploadResponse = await fetch(uploadUrl, {
-      method: "POST",
-      body: form,
-      signal: timeout(),
-      redirect: "error"
-    });
-    const uploaded = await uploadResponse.json();
-    if (!uploadResponse.ok || !uploaded.success) {
-      throw new Error(`File Station upload failed (HTTP ${uploadResponse.status}, API ${uploaded.error?.code ?? "unknown"})`);
+    const response = await fetch(uploadUrl, { method: "POST", body: form, signal: AbortSignal.timeout(10000), redirect: "error" });
+    const uploaded = await response.json();
+    if (!response.ok || !uploaded.success) {
+      throw new Error(`File Station upload failed (HTTP ${response.status}, API ${uploaded.error?.code ?? "unknown"})`);
     }
     return uploaded.data;
-  } finally {
-    // Logout is best-effort; never let cleanup failure affect a saved document.
-    fetch(endpoint, {
+  });
+}
+
+const SYNOLOGY_ASSET_DIRECTORY = path.posix.join(
+  SYNOLOGY_FILESTATION_PATH.replace(/\/+$/, ""),
+  ...ATTACHMENTS_DIR.split("/").filter(Boolean)
+);
+
+async function notifySynologyAssetUpload(filePath, filename) {
+  // Read from disk only when this job reaches the head of the queue. This
+  // avoids retaining large attachment buffers while earlier jobs are running.
+  const content = await fs.readFile(filePath);
+  return withSynologyFileStationSession(async (endpoint, sid) => {
+    const form = new FormData();
+    form.append("api", "SYNO.FileStation.Upload");
+    form.append("version", "3");
+    form.append("method", "upload");
+    form.append("path", SYNOLOGY_ASSET_DIRECTORY);
+    form.append("create_parents", "false");
+    form.append("overwrite", "overwrite");
+    form.append("file", new Blob([content], { type: "application/octet-stream" }), filename);
+
+    const uploadUrl = new URL(endpoint);
+    uploadUrl.searchParams.set("_sid", sid);
+    const response = await fetch(uploadUrl, { method: "POST", body: form, signal: AbortSignal.timeout(10000), redirect: "error" });
+    const uploaded = await response.json();
+    if (!response.ok || !uploaded.success) {
+      throw new Error(`File Station asset upload failed (HTTP ${response.status}, API ${uploaded.error?.code ?? "unknown"})`);
+    }
+    return uploaded.data;
+  });
+}
+
+async function notifySynologyAssetDelete(filename) {
+  return withSynologyFileStationSession(async (endpoint, sid) => {
+    const deleteUrl = new URL(endpoint);
+    deleteUrl.searchParams.set("_sid", sid);
+    const response = await fetch(deleteUrl, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        api: "SYNO.API.Auth",
-        version: "7",
-        method: "logout",
-        session: "FileStation",
-        _sid: sid
+        api: "SYNO.FileStation.Delete",
+        version: "2",
+        method: "delete",
+        path: JSON.stringify(path.posix.join(SYNOLOGY_ASSET_DIRECTORY, filename)),
+        recursive: "false"
       }),
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(10000),
       redirect: "error"
-    }).catch(() => {});
-  }
+    });
+    const deleted = await response.json();
+    if (!response.ok || !deleted.success) {
+      throw new Error(`File Station asset delete failed (HTTP ${response.status}, API ${deleted.error?.code ?? "unknown"})`);
+    }
+    return deleted.data;
+  });
+}
+
+// Asset operations are serialized. The queue stores disk paths, not potentially
+// 100 MB buffers. A delete waits for its preceding upload to finish reading the
+// file, so a rapid upload-then-delete cannot race the queued upload.
+let synologyAssetQueue = Promise.resolve();
+const pendingSynologyAssetUploads = new Map();
+function enqueueSynologyAssetJob(job, description) {
+  const task = synologyAssetQueue.then(async () => {
+    try {
+      await job();
+      console.log(`Synology Drive asset ${description} through File Station.`);
+      return true;
+    } catch (error) {
+      console.error(`Synology Drive asset ${description} failed:`, error.message);
+      return false;
+    }
+  });
+  synologyAssetQueue = task.catch(() => {});
+  return task;
+}
+function scheduleSynologyAssetUpload(filePath, filename) {
+  if (!synologyDriveEnabled) return Promise.resolve();
+  const task = enqueueSynologyAssetJob(() => notifySynologyAssetUpload(filePath, filename), "uploaded");
+  pendingSynologyAssetUploads.set(filename, task);
+  void task.then(() => {
+    if (pendingSynologyAssetUploads.get(filename) === task) pendingSynologyAssetUploads.delete(filename);
+  });
+  return task;
+}
+async function scheduleSynologyAssetDelete(filename) {
+  if (!synologyDriveEnabled) return;
+  await pendingSynologyAssetUploads.get(filename);
+  return enqueueSynologyAssetJob(() => notifySynologyAssetDelete(filename), "deleted");
 }
 
 // Coalesce rapid saves while serializing DSM uploads. If another save occurs
@@ -278,7 +354,9 @@ app.post(api + "/images", upload.single("image"), async (req, res, next) => {
     if (!req.file) return res.status(415).json({ error: "Unsupported image type. Use PNG, JPEG, WebP, GIF or AVIF." });
     const ext = IMAGE_MIMES.get(req.file.mimetype);
     const filename = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14) + "-" + crypto.randomBytes(4).toString("hex") + ext;
-    await fs.writeFile(safeChild(IMAGE_DIR, filename), req.file.buffer, { flag: "wx" });
+    const filePath = safeChild(IMAGE_DIR, filename);
+    await fs.writeFile(filePath, req.file.buffer, { flag: "wx" });
+    void scheduleSynologyAssetUpload(filePath, filename);
     const relative = markdownImageReference(filename);
     res.status(201).json({
       filename,
@@ -295,7 +373,9 @@ app.post(api + "/attachments", uploadAttachment.single("attachment"), async (req
     const ext = path.extname(req.file.originalname).toLowerCase();
     const originalName = path.basename(req.file.originalname.replace(/\\/g, "/")).replace(/[\u0000-\u001f]/g, "").slice(-100) || ("attachment" + ext);
     const filename = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14) + "-" + crypto.randomBytes(5).toString("hex") + "-" + originalName;
-    await fs.writeFile(safeChild(IMAGE_DIR, filename), req.file.buffer, { flag: "wx" });
+    const filePath = safeChild(IMAGE_DIR, filename);
+    await fs.writeFile(filePath, req.file.buffer, { flag: "wx" });
+    void scheduleSynologyAssetUpload(filePath, filename);
     const isPreviewableImage = /\.(png|jpe?g|webp|gif|avif)$/i.test(ext);
     res.status(201).json({
       filename,
@@ -326,7 +406,8 @@ app.delete(api + "/attachments/:filename", async (req, res, next) => {
     if (filename !== req.params.filename || filename.startsWith(".")) return res.sendStatus(400);
     const document = await readDocument();
     if (document.includes(filename)) return res.status(409).json({ error: "attachment_still_referenced" });
-    await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
+    const synced = await scheduleSynologyAssetDelete(filename);
+    if (!synced) await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
     res.json({ ok: true });
   } catch (error) { next(error); }
 });
@@ -353,7 +434,8 @@ app.delete(api + "/images/:filename", async (req, res, next) => {
     if (document.includes(markdownImageReference(filename))) {
       return res.status(409).json({ error: "image_still_referenced" });
     }
-    await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
+    const synced = await scheduleSynologyAssetDelete(filename);
+    if (!synced) await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
     res.json({ ok: true });
   } catch (error) { next(error); }
 });
@@ -366,7 +448,8 @@ app.delete(api + "/images-unused", async (_req, res, next) => {
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       if (!document.includes(markdownImageReference(entry.name))) {
-        await fs.rm(safeChild(IMAGE_DIR, entry.name), { force: true });
+        const synced = await scheduleSynologyAssetDelete(entry.name);
+        if (!synced) await fs.rm(safeChild(IMAGE_DIR, entry.name), { force: true });
         removed++;
       }
     }
