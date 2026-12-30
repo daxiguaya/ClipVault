@@ -57,7 +57,7 @@ function toast(message) {
 function updateStats() {
   const value = editor?.getValue() || "";
   const chars = [...value].length;
-  const images = (value.match(/!\\[\\[/g) || []).length;
+  const images = (value.match(/!\[\[/g) || []).length;
   statsEl.textContent = chars.toLocaleString("zh-CN") + " 字符 · " + images + " 张图片";
 }
 async function getDocument() {
