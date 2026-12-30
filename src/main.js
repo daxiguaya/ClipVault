@@ -149,21 +149,24 @@ async function uploadPastedImage(file) {
   return result.markdown;
 }
 
-try {
-  const initial = await getDocument();
-  baseHash = initial.hash;
-  editor = createMarkdownEditor({
-    parent: document.querySelector("#editor"),
-    initialContent: initial.content,
-    basePath: BASE,
-    onChange: scheduleSave
-  });
-  status("saved", "已连接");
-  updateStats();
-} catch (error) {
-  status("error", "连接失败");
-  toast(error.message);
+async function initializeEditor() {
+  try {
+    const initial = await getDocument();
+    baseHash = initial.hash;
+    editor = createMarkdownEditor({
+      parent: document.querySelector("#editor"),
+      initialContent: initial.content,
+      basePath: BASE,
+      onChange: scheduleSave
+    });
+    status("saved", "已连接");
+    updateStats();
+  } catch (error) {
+    status("error", "连接失败");
+    toast(error.message);
+  }
 }
+initializeEditor();
 
 document.querySelector("#editor").addEventListener("paste", async (event) => {
   const items = [...(event.clipboardData?.items || [])];
