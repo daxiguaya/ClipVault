@@ -1,0 +1,181 @@
+import { EditorView, Decoration, ViewPlugin, WidgetType, keymap } from "@codemirror/view";
+import { EditorState } from "@codemirror/state";
+import { markdown } from "@codemirror/lang-markdown";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+
+class ImageWidget extends WidgetType {
+  constructor(relativePath, filename, basePath) {
+    super();
+    this.relativePath = relativePath;
+    this.filename = filename;
+    this.basePath = basePath;
+  }
+  eq(other) {
+    return other.relativePath === this.relativePath && other.basePath === this.basePath;
+  }
+  toDOM(view) {
+    const wrap = document.createElement("figure");
+    wrap.className = "cv-image-embed";
+    const img = document.createElement("img");
+    img.loading = "lazy";
+    img.alt = this.filename;
+    img.src = this.basePath + "api/images/" + encodeURIComponent(this.filename);
+    img.addEventListener("click", () => window.dispatchEvent(new CustomEvent("clipvault:lightbox", { detail: { src: img.src, alt: img.alt } })));
+    wrap.append(img);
+
+    const tools = document.createElement("figcaption");
+    tools.className = "cv-image-tools";
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.textContent = "复制图片";
+    copy.addEventListener("mousedown", event => event.preventDefault());
+    copy.addEventListener("click", async () => {
+      try {
+        const response = await fetch(img.src);
+        const blob = await response.blob();
+        if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("当前浏览器不支持图片写入剪贴板");
+        await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+        copy.textContent = "已复制";
+        setTimeout(() => copy.textContent = "复制图片", 1200);
+      } catch (error) {
+        window.dispatchEvent(new CustomEvent("clipvault:notice", { detail: error.message }));
+      }
+    });
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "删除图片";
+    remove.addEventListener("mousedown", event => event.preventDefault());
+    remove.addEventListener("click", () => {
+      const found = findImageToken(view.state.doc.toString(), this.relativePath);
+      if (!found) return;
+      view.dispatch({ changes: { from: found.from, to: found.to, insert: "" } });
+      window.dispatchEvent(new CustomEvent("clipvault:image-delete", { detail: { filename: this.filename } }));
+    });
+    tools.append(copy, remove);
+    wrap.append(tools);
+    return wrap;
+  }
+  ignoreEvent() { return false; }
+}
+
+function findImageToken(documentText, relativePath) {
+  const escaped = relativePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp("!\\[\\[" + escaped + "(?:\\|[^\\]]*)?\\]\\]").exec(documentText);
+  if (!match) return null;
+  return { from: match.index, to: match.index + match[0].length };
+}
+
+function buildDecorations(view, basePath) {
+  const ranges = [];
+  const doc = view.state.doc;
+  const activeLine = doc.lineAt(view.state.selection.main.head).number;
+  for (const visible of view.visibleRanges) {
+    let lineNo = doc.lineAt(visible.from).number;
+    const lastLine = doc.lineAt(visible.to).number;
+    for (; lineNo <= lastLine; lineNo++) {
+      const line = doc.line(lineNo);
+      if (line.number === activeLine || line.length === 0) continue;
+      const text = line.text;
+
+      const heading = /^(#{1,6})\s+(.+)$/.exec(text);
+      if (heading) {
+        const markerEnd = line.from + heading[1].length + 1;
+        ranges.push(Decoration.replace({}).range(line.from, markerEnd));
+        ranges.push(Decoration.mark({ class: "cv-heading cv-h" + heading[1].length }).range(markerEnd, line.to));
+      }
+
+      const imagePattern = /!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+      let image;
+      while ((image = imagePattern.exec(text))) {
+        const rawPath = image[1].trim().replace(/\\/g, "/");
+        const prefix = "assets/随手贴/";
+        if (!rawPath.startsWith(prefix)) continue;
+        const filename = rawPath.slice(prefix.length);
+        if (!filename || filename.includes("/") || filename.includes("..")) continue;
+        const from = line.from + image.index;
+        const to = from + image[0].length;
+        ranges.push(Decoration.replace({ widget: new ImageWidget(rawPath, filename, basePath), block: true }).range(from, to));
+      }
+
+      const patterns = [
+        { regex: /\*\*(.+?)\*\*/g, cls: "cv-bold", open: 2, close: 2 },
+        { regex: /~~(.+?)~~/g, cls: "cv-strike", open: 2, close: 2 },
+        { regex: /(?<!\*)\*([^*]+)\*(?!\*)/g, cls: "cv-italic", open: 1, close: 1 },
+        { regex: /(?<!_)_([^_]+)_(?!_)/g, cls: "cv-italic", open: 1, close: 1 },
+        { regex: /`([^`]+)`/g, cls: "cv-inline-code", open: 1, close: 1 }
+      ];
+      for (const item of patterns) {
+        let match;
+        while ((match = item.regex.exec(text))) {
+          const from = line.from + match.index;
+          const contentFrom = from + item.open;
+          const contentTo = from + match[0].length - item.close;
+          const to = from + match[0].length;
+          ranges.push(Decoration.replace({}).range(from, contentFrom));
+          ranges.push(Decoration.mark({ class: item.cls }).range(contentFrom, contentTo));
+          ranges.push(Decoration.replace({}).range(contentTo, to));
+        }
+      }
+
+      const task = /^\s*[-*+]\s+\[([ xX])\]\s+/.exec(text);
+      if (task) {
+        const start = line.from + task[0].length - 4;
+        ranges.push(Decoration.mark({ class: task[1].toLowerCase() === "x" ? "cv-task-done" : "cv-task-open" }).range(start, start + 3));
+      }
+      if (/^>\s*\[!(note|info|tip|warning|danger|quote)\]/i.test(text)) {
+        ranges.push(Decoration.line({ class: "cv-callout-line" }).range(line.from));
+      }
+    }
+  }
+  ranges.sort((a, b) => a.from - b.from || a.to - b.to);
+  return Decoration.set(ranges, true);
+}
+
+export function createMarkdownEditor({ parent, initialContent, basePath, onChange }) {
+  const livePreview = ViewPlugin.fromClass(class {
+    constructor(view) { this.decorations = buildDecorations(view, basePath); }
+    update(update) {
+      if (update.docChanged || update.selectionSet || update.viewportChanged) {
+        this.decorations = buildDecorations(update.view, basePath);
+      }
+    }
+  }, { decorations: value => value.decorations });
+
+  const theme = EditorView.theme({
+    "&": { height: "100%", fontSize: "16px", backgroundColor: "transparent" },
+    ".cm-scroller": { overflow: "auto", fontFamily: "inherit", lineHeight: "1.75" },
+    ".cm-content": { padding: "24px 26px 45vh", caretColor: "var(--accent)" },
+    ".cm-line": { padding: "1px 0" },
+    ".cm-gutters": { display: "none" },
+    ".cm-focused": { outline: "none" },
+    ".cm-cursor": { borderLeftColor: "var(--accent)" },
+    ".cm-selectionBackground": { background: "color-mix(in srgb, var(--accent) 22%, transparent) !important" }
+  });
+
+  const state = EditorState.create({
+    doc: initialContent,
+    extensions: [
+      history(),
+      markdown(),
+      livePreview,
+      theme,
+      EditorView.lineWrapping,
+      keymap.of([...defaultKeymap, ...historyKeymap]),
+      EditorView.updateListener.of(update => {
+        if (update.docChanged) onChange(update.state.doc.toString());
+      })
+    ]
+  });
+  const view = new EditorView({ state, parent });
+  return {
+    view,
+    getValue: () => view.state.doc.toString(),
+    setValue: value => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } }),
+    insertAtSelection: value => {
+      const selection = view.state.selection.main;
+      view.dispatch({ changes: { from: selection.from, to: selection.to, insert: value }, selection: { anchor: selection.from + value.length } });
+      view.focus();
+    },
+    focus: () => view.focus()
+  };
+}
