@@ -11,7 +11,7 @@ app.innerHTML = `
       <div class="brand"><span class="brand-mark">贴</span><div><h1>随手贴</h1><p>跨设备 · Markdown · 自动保存</p></div></div>
       <div class="top-actions">
         <span id="save-state" class="save-state"><i></i>正在连接</span>
-        <button id="upload-attachment" class="icon-button upload-button" type="button">＋ 附件</button><input id="attachment-input" type="file" multiple hidden accept=".pdf,.txt,.md,.csv,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.json,.xml,.yaml,.yml,.zip,.7z,.rar,.tar,.gz,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.mkv,.webm,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.heic"><button id="clear-all" class="icon-button" type="button" title="清空全部内容" aria-label="清空全部内容">清空</button>
+        <button id="upload-attachment" class="icon-button upload-button" type="button">＋ 附件</button><input id="attachment-input" type="file" multiple hidden accept=".pdf,.txt,.md,.markdown,.csv,.tsv,.log,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.json,.xml,.yaml,.yml,.ini,.conf,.zip,.7z,.rar,.tar,.gz,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.mkv,.webm,.avi,.3gp,.png,.jpg,.jpeg,.webp,.gif,.avif,.heic"><button id="clear-all" class="icon-button" type="button" title="清空全部内容" aria-label="清空全部内容">清空</button>
       </div>
     </header>
     <section id="conflict" class="conflict hidden" role="alert">
