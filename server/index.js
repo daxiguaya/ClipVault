@@ -1,0 +1,223 @@
+import express from "express";
+import multer from "multer";
+import { WebSocketServer } from "ws";
+import { createServer } from "node:http";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT || 3088);
+const DATA_DIR = path.resolve(process.env.DATA_DIR || "/data");
+const CLIPBOARD_FILE = process.env.CLIPBOARD_FILE || "随手贴.md";
+const ATTACHMENTS_DIR = process.env.ATTACHMENTS_DIR || "assets/随手贴";
+const MAX_IMAGE_MB = Math.max(1, Number(process.env.MAX_IMAGE_MB || 20));
+const BASE_PATH = normalizeBase(process.env.BASE_PATH || "/clipvault/");
+const DOC_PATH = path.resolve(DATA_DIR, CLIPBOARD_FILE);
+const IMAGE_DIR = path.resolve(DATA_DIR, ATTACHMENTS_DIR);
+const DIST_DIR = path.resolve(here, "../dist");
+const IMAGE_MIMES = new Map([
+  ["image/png", ".png"],
+  ["image/jpeg", ".jpg"],
+  ["image/webp", ".webp"],
+  ["image/gif", ".gif"],
+  ["image/avif", ".avif"]
+]);
+
+function normalizeBase(value) {
+  let base = String(value || "/").trim();
+  if (!base.startsWith("/")) base = "/" + base;
+  if (!base.endsWith("/")) base += "/";
+  return base.replace(/\\/g, "/");
+}
+function sha(content) {
+  return crypto.createHash("sha256").update(content).digest("hex");
+}
+function safeChild(root, child) {
+  const resolved = path.resolve(root, child);
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+    throw new Error("Invalid path");
+  }
+  return resolved;
+}
+async function readDocument() {
+  try { return await fs.readFile(DOC_PATH, "utf8"); }
+  catch (error) {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  }
+}
+async function ensureStorage() {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.mkdir(IMAGE_DIR, { recursive: true });
+  try {
+    await fs.access(DOC_PATH);
+  } catch {
+    await fs.writeFile(DOC_PATH, "# 随手贴\n\n", { encoding: "utf8", flag: "wx" });
+  }
+}
+async function writeDocument(content, expectedHash) {
+  const before = await readDocument();
+  const beforeHash = sha(before);
+  if (beforeHash !== expectedHash) {
+    return { conflict: true, content: before, hash: beforeHash };
+  }
+  const temp = DOC_PATH + ".clipvault-" + crypto.randomUUID() + ".tmp";
+  await fs.writeFile(temp, content, "utf8");
+  const latest = await readDocument();
+  const latestHash = sha(latest);
+  if (latestHash !== expectedHash) {
+    await fs.rm(temp, { force: true });
+    return { conflict: true, content: latest, hash: latestHash };
+  }
+  await fs.rename(temp, DOC_PATH);
+  const hash = sha(content);
+  lastSeenHash = hash;
+  broadcast({ type: "document", hash, modifiedAt: Date.now() });
+  return { conflict: false, hash };
+}
+function markdownImageReference(filename) {
+  return ATTACHMENTS_DIR.replace(/\\/g, "/") + "/" + filename;
+}
+let lastSeenHash = "";
+const app = express();
+app.disable("x-powered-by");
+app.use(express.json({ limit: "3mb" }));
+
+const api = BASE_PATH + "api";
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_IMAGE_MB * 1024 * 1024, files: 1 },
+  fileFilter(_req, file, cb) {
+    cb(null, IMAGE_MIMES.has(file.mimetype));
+  }
+});
+
+app.get(api + "/document", async (_req, res, next) => {
+  try {
+    const content = await readDocument();
+    const hash = sha(content);
+    lastSeenHash = hash;
+    res.json({ content, hash, modifiedAt: (await fs.stat(DOC_PATH)).mtimeMs });
+  } catch (error) { next(error); }
+});
+
+app.put(api + "/document", async (req, res, next) => {
+  try {
+    if (typeof req.body?.content !== "string" || typeof req.body?.baseHash !== "string") {
+      return res.status(400).json({ error: "content and baseHash are required" });
+    }
+    if (Buffer.byteLength(req.body.content, "utf8") > 2 * 1024 * 1024) {
+      return res.status(413).json({ error: "Markdown document exceeds 2 MB" });
+    }
+    const result = await writeDocument(req.body.content, req.body.baseHash);
+    if (result.conflict) {
+      return res.status(409).json({ error: "document_changed", content: result.content, hash: result.hash });
+    }
+    res.json({ ok: true, hash: result.hash });
+  } catch (error) { next(error); }
+});
+
+app.post(api + "/images", upload.single("image"), async (req, res, next) => {
+  try {
+    if (!req.file) return res.status(415).json({ error: "Unsupported image type. Use PNG, JPEG, WebP, GIF or AVIF." });
+    const ext = IMAGE_MIMES.get(req.file.mimetype);
+    const filename = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14) + "-" + crypto.randomBytes(4).toString("hex") + ext;
+    await fs.writeFile(safeChild(IMAGE_DIR, filename), req.file.buffer, { flag: "wx" });
+    const relative = markdownImageReference(filename);
+    res.status(201).json({
+      filename,
+      path: relative,
+      markdown: "![[ " + relative + " ]]".replace("![[ ", "![[").replace(" ]]", "]]"),
+      url: BASE_PATH + "api/images/" + encodeURIComponent(filename)
+    });
+  } catch (error) { next(error); }
+});
+
+app.get(api + "/images/:filename", async (req, res, next) => {
+  try {
+    const filename = path.basename(req.params.filename);
+    if (filename !== req.params.filename || filename.startsWith(".")) return res.sendStatus(400);
+    const file = safeChild(IMAGE_DIR, filename);
+    await fs.access(file);
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.sendFile(file);
+  } catch (error) {
+    if (error.code === "ENOENT") return res.sendStatus(404);
+    next(error);
+  }
+});
+
+app.delete(api + "/images/:filename", async (req, res, next) => {
+  try {
+    const filename = path.basename(req.params.filename);
+    if (filename !== req.params.filename || filename.startsWith(".")) return res.sendStatus(400);
+    const document = await readDocument();
+    if (document.includes(markdownImageReference(filename))) {
+      return res.status(409).json({ error: "image_still_referenced" });
+    }
+    await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
+app.delete(api + "/images-unused", async (_req, res, next) => {
+  try {
+    const document = await readDocument();
+    const entries = await fs.readdir(IMAGE_DIR, { withFileTypes: true });
+    let removed = 0;
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      if (!document.includes(markdownImageReference(entry.name))) {
+        await fs.rm(safeChild(IMAGE_DIR, entry.name), { force: true });
+        removed++;
+      }
+    }
+    res.json({ ok: true, removed });
+  } catch (error) { next(error); }
+});
+
+app.get(BASE_PATH + "health", (_req, res) => res.json({ ok: true, app: "ClipVault" }));
+
+app.use(BASE_PATH, express.static(DIST_DIR, { index: false, fallthrough: true }));
+app.get(BASE_PATH, (_req, res) => res.sendFile(path.join(DIST_DIR, "index.html")));
+app.use((error, _req, res, _next) => {
+  console.error(error);
+  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+    return res.status(413).json({ error: `Image exceeds ${MAX_IMAGE_MB} MB limit` });
+  }
+  res.status(500).json({ error: "internal_error", message: process.env.NODE_ENV === "production" ? "Server error" : error.message });
+});
+
+const server = createServer(app);
+const wss = new WebSocketServer({ noServer: true });
+function broadcast(payload) {
+  const message = JSON.stringify(payload);
+  for (const client of wss.clients) {
+    if (client.readyState === 1) client.send(message);
+  }
+}
+server.on("upgrade", (request, socket, head) => {
+  const pathname = new URL(request.url, "http://localhost").pathname;
+  if (pathname !== BASE_PATH + "ws") return socket.destroy();
+  wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws, request));
+});
+
+await ensureStorage();
+lastSeenHash = sha(await readDocument());
+setInterval(async () => {
+  try {
+    const current = sha(await readDocument());
+    if (current !== lastSeenHash) {
+      lastSeenHash = current;
+      broadcast({ type: "document", hash: current, modifiedAt: Date.now(), external: true });
+    }
+  } catch (error) { console.error("Document watcher:", error.message); }
+}, 900);
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`ClipVault listening on :${PORT}${BASE_PATH}`);
+  console.log(`Markdown: ${DOC_PATH}`);
+  console.log(`Images: ${IMAGE_DIR}`);
+});
