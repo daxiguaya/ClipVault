@@ -243,8 +243,10 @@ function enqueueSynologyAssetJob(job, description) {
     try {
       await job();
       console.log(`Synology Drive asset ${description} through File Station.`);
+      return true;
     } catch (error) {
       console.error(`Synology Drive asset ${description} failed:`, error.message);
+      return false;
     }
   });
   synologyAssetQueue = task.catch(() => {});
@@ -404,9 +406,8 @@ app.delete(api + "/attachments/:filename", async (req, res, next) => {
     if (filename !== req.params.filename || filename.startsWith(".")) return res.sendStatus(400);
     const document = await readDocument();
     if (document.includes(filename)) return res.status(409).json({ error: "attachment_still_referenced" });
-    await pendingSynologyAssetUploads.get(filename);
-    await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
-    void scheduleSynologyAssetDelete(filename);
+    const synced = await scheduleSynologyAssetDelete(filename);
+    if (!synced) await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
     res.json({ ok: true });
   } catch (error) { next(error); }
 });
@@ -448,9 +449,8 @@ app.delete(api + "/images-unused", async (_req, res, next) => {
     for (const entry of entries) {
       if (!entry.isFile()) continue;
       if (!document.includes(markdownImageReference(entry.name))) {
-        await pendingSynologyAssetUploads.get(entry.name);
-        await fs.rm(safeChild(IMAGE_DIR, entry.name), { force: true });
-        void scheduleSynologyAssetDelete(entry.name);
+        const synced = await scheduleSynologyAssetDelete(entry.name);
+        if (!synced) await fs.rm(safeChild(IMAGE_DIR, entry.name), { force: true });
         removed++;
       }
     }
