@@ -34,7 +34,15 @@ class ImageWidget extends WidgetType {
         const response = await fetch(img.src);
         const blob = await response.blob();
         if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("当前浏览器不支持图片写入剪贴板");
-        await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
+        const bitmap = await createImageBitmap(blob);
+        const canvas = document.createElement("canvas");
+        canvas.width = bitmap.width;
+        canvas.height = bitmap.height;
+        canvas.getContext("2d").drawImage(bitmap, 0, 0);
+        bitmap.close?.();
+        const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+        if (!png) throw new Error("无法转换图片格式");
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
         copy.textContent = "已复制";
         setTimeout(() => copy.textContent = "复制图片", 1200);
       } catch (error) {
