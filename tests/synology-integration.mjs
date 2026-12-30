@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -24,6 +24,7 @@ async function waitFor(predicate, message, timeoutMs = 12000) {
 
 const requests = [];
 let failNextAssetUpload = false;
+let mockDataDir = "";
 const mockDsm = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
@@ -62,6 +63,7 @@ const mockDsm = createServer(async (req, res) => {
       const deletedPath = JSON.parse(fields.get("path"));
       assert.ok(deletedPath.startsWith("/homes/test-user/ClipVault/assets/随手贴/"));
       requests.push({ method: "delete-file", path: deletedPath });
+      await rm(path.join(mockDataDir, "assets", "随手贴", path.basename(deletedPath)), { force: true });
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ success: true, data: {} }));
       return;
@@ -99,6 +101,7 @@ const probe = createServer();
 const appPort = await listen(probe);
 await new Promise(resolve => probe.close(resolve));
 const dataDir = await mkdtemp(path.join(os.tmpdir(), "clipvault-synology-test-"));
+mockDataDir = dataDir;
 const app = spawn(process.execPath, ["server/index.js"], {
   env: {
     ...process.env,
@@ -165,6 +168,8 @@ try {
   const imageUpload = requests.find(item => item.method === "upload-file" && item.filename === image.filename);
   assert.equal(imageUpload.path, "/homes/test-user/ClipVault/assets/随手贴");
   assert.ok(imageUpload.raw.includes(imageBytes.toString("latin1")), "Image bytes were not preserved in File Station upload");
+  assert.equal((await fetch(base + "/api/images/" + encodeURIComponent(image.filename))).status, 404,
+    "File Station delete should remove the same bind-mounted image locally");
 
   // Ordinary attachments use the same target directory and notification path.
   const attachmentBytes = Buffer.from("clipvault-attachment-test-bytes");
