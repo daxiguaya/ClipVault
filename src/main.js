@@ -41,6 +41,7 @@ let toastTimer;
 let pendingImageDeletes = new Set();
 let cleanupUnusedAfterSave = false;
 let remoteConflict = null;
+let saveFailureNotified = false;
 
 function status(kind, label) {
   statusEl.className = "save-state " + kind;
@@ -101,6 +102,7 @@ async function saveDocument() {
     if (!response.ok) throw new Error(result.message || result.error || "保存失败");
     baseHash = result.hash;
     dirty = editor.getValue() !== snapshot;
+    saveFailureNotified = false;
     status(dirty ? "pending" : "saved", dirty ? "有新修改" : "已保存");
     if (!dirty) {
       for (const filename of pendingImageDeletes) {
@@ -117,7 +119,8 @@ async function saveDocument() {
     }
   } catch (error) {
     status("error", "保存失败");
-    toast(error.message + "；请勿关闭页面");
+    if (!saveFailureNotified) toast(error.message + "；请勿关闭页面");
+    saveFailureNotified = true;
     if (!remoteConflict) saveTimer = setTimeout(saveDocument, 2500);
   } finally {
     saving = false;
