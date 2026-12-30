@@ -47,6 +47,26 @@ jobs:
             -H 'Content-Type: application/json' \
             --data "$(node -e 'process.stdout.write(JSON.stringify({content:"stale write",baseHash:process.argv[1]}))' "$HASH")")
           test "$CODE" = "409"
+
+          # Two clients writing from the same base hash must not both succeed.
+          DOC2=$(curl -fsS http://127.0.0.1:3088/clipvault/api/document)
+          HASH2=$(printf '%s' "$DOC2" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).hash')
+          node -e 'process.stdout.write(JSON.stringify({content:"parallel client A",baseHash:process.argv[1]}))' "$HASH2" > /tmp/clipvault-a.json
+          node -e 'process.stdout.write(JSON.stringify({content:"parallel client B",baseHash:process.argv[1]}))' "$HASH2" > /tmp/clipvault-b.json
+          curl -sS -o /tmp/clipvault-a.out -w '%{http_code}' -X PUT http://127.0.0.1:3088/clipvault/api/document -H 'Content-Type: application/json' --data-binary @/tmp/clipvault-a.json > /tmp/clipvault-a.code &
+          PID_A=$!
+          curl -sS -o /tmp/clipvault-b.out -w '%{http_code}' -X PUT http://127.0.0.1:3088/clipvault/api/document -H 'Content-Type: application/json' --data-binary @/tmp/clipvault-b.json > /tmp/clipvault-b.code &
+          PID_B=$!
+          wait "$PID_A"
+          wait "$PID_B"
+          CODE_A=$(cat /tmp/clipvault-a.code)
+          CODE_B=$(cat /tmp/clipvault-b.code)
+          if ! { test "$CODE_A" = "200" && test "$CODE_B" = "409"; } && ! { test "$CODE_A" = "409" && test "$CODE_B" = "200"; }; then
+            echo "Expected exactly one concurrent save to succeed and one to conflict; got $CODE_A / $CODE_B"
+            exit 1
+          fi
+          printf 'concurrent document write protection passed (%s / %s)\\n' "$CODE_A" "$CODE_B"
+
           printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/k6kAAAAASUVORK5CYII=' | base64 -d > "$RUNNER_TEMP/test.png"
           UPLOAD=$(curl -fsS -X POST http://127.0.0.1:3088/clipvault/api/images \
             -F "image=@$RUNNER_TEMP/test.png;type=image/png")

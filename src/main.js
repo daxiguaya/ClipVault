@@ -43,6 +43,9 @@ let pendingAttachmentDeletes = new Set();
 let cleanupUnusedAfterSave = false;
 let remoteConflict = null;
 let saveFailureNotified = false;
+let applyingRemote = false;
+let remoteCheckPending = false;
+let syncInFlight = null;
 
 function status(kind, label) {
   statusEl.className = "save-state " + kind;
@@ -76,7 +79,7 @@ function hideConflict() {
   conflictEl.classList.add("hidden");
 }
 function scheduleSave() {
-  if (remoteConflict) return;
+  if (applyingRemote || remoteConflict) return;
   dirty = true;
   status("pending", "等待自动保存");
   clearTimeout(saveTimer);
@@ -90,10 +93,13 @@ async function saveDocument() {
   const snapshot = editor.getValue();
   status("saving", "正在保存");
   try {
+    const requestBody = JSON.stringify({ content: snapshot, baseHash });
+    const keepalive = new TextEncoder().encode(requestBody).byteLength <= 60 * 1024;
     const response = await fetch(api("document"), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: snapshot, baseHash })
+      body: requestBody,
+      keepalive
     });
     const result = await response.json();
     if (response.status === 409) {
@@ -130,21 +136,35 @@ async function saveDocument() {
     if (!remoteConflict) saveTimer = setTimeout(saveDocument, 2500);
   } finally {
     saving = false;
+    // A WebSocket event may have arrived during the PUT and been deferred.
+    // Always reconcile once after a save, even if that event was missed.
+    await checkRemoteDocument();
+    remoteCheckPending = false;
     if (saveAgain && !remoteConflict) {
       saveAgain = false;
       if (dirty) saveTimer = setTimeout(saveDocument, 150);
     }
   }
 }
+function applyRemoteDocument(remote, label = "已同步") {
+  applyingRemote = true;
+  try {
+    editor.setValue(remote.content);
+  } finally {
+    applyingRemote = false;
+  }
+  baseHash = remote.hash;
+  dirty = false;
+  saveAgain = false;
+  clearTimeout(saveTimer);
+  hideConflict();
+  status("saved", label);
+  updateStats();
+}
 async function loadRemote(force = false) {
   const remote = remoteConflict || await getDocument();
   if (!force && dirty) return showConflict(remote);
-  editor.setValue(remote.content);
-  baseHash = remote.hash;
-  dirty = false;
-  hideConflict();
-  status("saved", "已同步");
-  updateStats();
+  applyRemoteDocument(remote);
 }
 async function uploadFile(file) {
   const extensionByMime = {
@@ -265,12 +285,7 @@ document.querySelector("#clear-all").addEventListener("click", () => {
 
 document.querySelector("#reload-remote").addEventListener("click", async () => {
   if (!remoteConflict) return;
-  editor.setValue(remoteConflict.content);
-  baseHash = remoteConflict.hash;
-  dirty = false;
-  hideConflict();
-  status("saved", "已载入远端版本");
-  updateStats();
+  applyRemoteDocument(remoteConflict, "已载入远端版本");
 });
 document.querySelector("#copy-local").addEventListener("click", async () => {
   try {
@@ -279,24 +294,52 @@ document.querySelector("#copy-local").addEventListener("click", async () => {
   } catch { toast("复制失败，请手动选择编辑器内容复制"); }
 });
 
-function connectSocket() {
-  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(protocol + "//" + location.host + BASE + "ws");
-  socket.addEventListener("message", async event => {
-    let message;
-    try { message = JSON.parse(event.data); } catch { return; }
-    if (message.type !== "document" || message.hash === baseHash || saving) return;
+async function checkRemoteDocument() {
+  if (!editor || remoteConflict) return;
+  if (saving) {
+    remoteCheckPending = true;
+    return;
+  }
+  if (syncInFlight) {
+    remoteCheckPending = true;
+    return syncInFlight;
+  }
+
+  syncInFlight = (async () => {
     try {
       const remote = await getDocument();
       if (remote.hash === baseHash) return;
       if (dirty) showConflict(remote);
-      else {
-        editor.setValue(remote.content);
-        baseHash = remote.hash;
-        status("saved", "已同步其他设备修改");
-        updateStats();
-      }
-    } catch { status("error", "同步检查失败"); }
+      else applyRemoteDocument(remote, "已同步其他设备修改");
+    } catch {
+      status("error", "同步检查失败");
+    }
+  })();
+
+  try {
+    await syncInFlight;
+  } finally {
+    syncInFlight = null;
+    if (remoteCheckPending && !saving && !remoteConflict) {
+      remoteCheckPending = false;
+      void checkRemoteDocument();
+    }
+  }
+}
+
+function connectSocket() {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(protocol + "//" + location.host + BASE + "ws");
+  socket.addEventListener("open", () => { void checkRemoteDocument(); });
+  socket.addEventListener("message", event => {
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (message.type !== "document" || message.hash === baseHash) return;
+    if (saving) {
+      remoteCheckPending = true;
+      return;
+    }
+    void checkRemoteDocument();
   });
   socket.addEventListener("close", () => {
     status(dirty ? "pending" : "offline", dirty ? "等待保存" : "实时连接中断");
@@ -305,6 +348,31 @@ function connectSocket() {
   socket.addEventListener("error", () => socket.close());
 }
 connectSocket();
+
+// Reconcile after returning from a suspended/background tab; WebSocket messages
+// may have been missed while the browser or mobile OS was asleep.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    void checkRemoteDocument();
+  } else if (dirty && !saving && !remoteConflict) {
+    clearTimeout(saveTimer);
+    void saveDocument();
+  }
+});
+
+// Best-effort last chance for small pending documents. Browsers limit keepalive
+// request bodies, so larger documents still rely on the beforeunload warning.
+window.addEventListener("pagehide", () => {
+  if (!dirty || saving || remoteConflict || !editor) return;
+  const body = JSON.stringify({ content: editor.getValue(), baseHash });
+  if (new TextEncoder().encode(body).byteLength > 60 * 1024) return;
+  fetch(api("document"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body,
+    keepalive: true
+  }).catch(() => {});
+});
 
 window.addEventListener("beforeunload", event => {
   if (dirty) { event.preventDefault(); event.returnValue = ""; }
