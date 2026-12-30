@@ -96,9 +96,10 @@ function buildDecorations(view, basePath) {
       let image;
       while ((image = imagePattern.exec(text))) {
         const rawPath = image[1].trim().replace(/\\/g, "/");
-        const prefix = "assets/随手贴/";
-        if (!rawPath.startsWith(prefix) && rawPath.includes("/")) continue;
-        const filename = rawPath.startsWith(prefix) ? rawPath.slice(prefix.length) : rawPath;
+        const prefixes = ["assets/随手贴/", "随手贴/assets/随手贴/"];
+        const prefix = prefixes.find(value => rawPath.startsWith(value));
+        if (!prefix && rawPath.includes("/")) continue;
+        const filename = prefix ? rawPath.slice(prefix.length) : rawPath;
         if (!filename || filename.includes("/") || filename.includes("..")) continue;
         const from = line.from + image.index;
         const to = from + image[0].length;
