@@ -18,7 +18,9 @@ async function listen(server) {
 const requests = [];
 let uploadedBody = null;
 let uploadReceivedResolve;
+let logoutReceivedResolve;
 const uploadReceived = new Promise(resolve => { uploadReceivedResolve = resolve; });
+const logoutReceived = new Promise(resolve => { logoutReceivedResolve = resolve; });
 
 const mockDsm = createServer(async (req, res) => {
   const chunks = [];
@@ -48,6 +50,7 @@ const mockDsm = createServer(async (req, res) => {
     if (method === "logout") {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ success: true, data: {} }));
+      logoutReceivedResolve();
       return;
     }
   }
@@ -125,6 +128,11 @@ try {
   await Promise.race([
     uploadReceived,
     delay(12000).then(() => { throw new Error("File Station upload was not received:\n" + appLogs); })
+  ]);
+
+  await Promise.race([
+    logoutReceived,
+    delay(3000).then(() => { throw new Error("DSM API logout was not received:\\n" + appLogs); })
   ]);
 
   assert.ok(uploadedBody.includes(content), "Uploaded multipart body did not contain the exact Markdown content");
