@@ -1,0 +1,26 @@
+services:
+  clipvault:
+    container_name: clipvault
+    build:
+      context: .
+      args:
+        BASE_PATH: ${BASE_PATH:-/clipvault/}
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3088}:3088"
+    volumes:
+      - "${NAS_DATA_PATH}:${CONTAINER_DATA_PATH:-/data}"
+    environment:
+      NODE_ENV: production
+      PORT: 3088
+      BASE_PATH: ${BASE_PATH:-/clipvault/}
+      DATA_DIR: ${CONTAINER_DATA_PATH:-/data}
+      CLIPBOARD_FILE: ${CLIPBOARD_FILE:-随手贴.md}
+      ATTACHMENTS_DIR: ${ATTACHMENTS_DIR:-assets/随手贴}
+      MAX_IMAGE_MB: ${MAX_IMAGE_MB:-20}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3088' + (process.env.BASE_PATH || '/') + 'health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
