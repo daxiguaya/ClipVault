@@ -85,7 +85,7 @@ async function writeDocument(content, expectedHash) {
     }
 
     temp = DOC_PATH + ".clipvault-" + crypto.randomUUID() + ".tmp";
-    await fs.writeFile(temp, content, "utf8", { flag: "wx" });
+    await fs.writeFile(temp, content, { encoding: "utf8", flag: "wx" });
 
     // Recheck after writing the temporary file. This also detects ordinary
     // external edits that happen while the temporary file is being written.
