@@ -8,7 +8,8 @@
     "dev": "concurrently -k \"node --watch server/index.js\" \"vite --host 0.0.0.0\"",
     "build": "vite build",
     "start": "node server/index.js",
-    "check": "node --check server/index.js && node --check src/main.js && node --check src/editor.js"
+    "check": "node --check server/index.js && node --check src/main.js && node --check src/editor.js && node --check tests/synology-integration.mjs",
+    "test:synology": "node tests/synology-integration.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",
