@@ -24,6 +24,7 @@ async function waitFor(predicate, message, timeoutMs = 12000) {
 
 const requests = [];
 let failNextAssetUpload = false;
+let failNextAssetDelete = false;
 let mockDataDir = "";
 const mockDsm = createServer(async (req, res) => {
   const chunks = [];
@@ -63,6 +64,12 @@ const mockDsm = createServer(async (req, res) => {
       const deletedPath = JSON.parse(fields.get("path"));
       assert.ok(deletedPath.startsWith("/homes/test-user/ClipVault/assets/随手贴/"));
       requests.push({ method: "delete-file", path: deletedPath });
+      if (failNextAssetDelete) {
+        failNextAssetDelete = false;
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ success: false, error: { code: 900 } }));
+        return;
+      }
       await rm(path.join(mockDataDir, "assets", "随手贴", path.basename(deletedPath)), { force: true });
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ success: true, data: {} }));
@@ -205,6 +212,27 @@ try {
   await waitFor(
     () => appLogs.includes("Synology Drive asset uploaded failed:"),
     "Expected a logged DSM notification failure:\n" + appLogs
+  );
+
+  // A failed DSM delete must fall back to local removal.
+  const deleteFallbackForm = new FormData();
+  deleteFallbackForm.append("image", new Blob([imageBytes], { type: "image/png" }), "delete-fallback.png");
+  const deleteFallbackResponse = await fetch(base + "/api/images", { method: "POST", body: deleteFallbackForm });
+  const deleteFallbackText = await deleteFallbackResponse.text();
+  assert.equal(deleteFallbackResponse.status, 201, deleteFallbackText);
+  const deleteFallback = JSON.parse(deleteFallbackText);
+  await waitFor(
+    () => requests.some(item => item.method === "upload-file" && item.filename === deleteFallback.filename),
+    "Delete-fallback image upload was not received:\\n" + appLogs
+  );
+  failNextAssetDelete = true;
+  const failedDeleteResponse = await fetch(base + "/api/images/" + encodeURIComponent(deleteFallback.filename), { method: "DELETE" });
+  assert.equal(failedDeleteResponse.status, 200, await failedDeleteResponse.text());
+  assert.equal((await fetch(base + "/api/images/" + encodeURIComponent(deleteFallback.filename))).status, 404,
+    "Local image must still be deleted when DSM File Station delete fails");
+  await waitFor(
+    () => appLogs.includes("Synology Drive asset deleted failed:"),
+    "Expected a logged DSM delete failure:\\n" + appLogs
   );
 
   const deleteCalls = requests.filter(item => item.method === "delete-file");
