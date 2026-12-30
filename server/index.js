@@ -13,6 +13,7 @@ const DATA_DIR = path.resolve(process.env.DATA_DIR || "/data");
 const CLIPBOARD_FILE = process.env.CLIPBOARD_FILE || "随手贴.md";
 const ATTACHMENTS_DIR = process.env.ATTACHMENTS_DIR || "assets/随手贴";
 const MAX_IMAGE_MB = Math.max(1, Number(process.env.MAX_IMAGE_MB || 20));
+const MAX_ATTACHMENT_MB = Math.max(MAX_IMAGE_MB, Number(process.env.MAX_ATTACHMENT_MB || 100));
 const BASE_PATH = normalizeBase(process.env.BASE_PATH || "/clipvault/");
 const DOC_PATH = path.resolve(DATA_DIR, CLIPBOARD_FILE);
 const IMAGE_DIR = path.resolve(DATA_DIR, ATTACHMENTS_DIR);
@@ -23,6 +24,15 @@ const IMAGE_MIMES = new Map([
   ["image/webp", ".webp"],
   ["image/gif", ".gif"],
   ["image/avif", ".avif"]
+]);
+const ALLOWED_ATTACHMENT_EXTENSIONS = new Set([
+  ".pdf", ".txt", ".md", ".markdown", ".csv", ".tsv", ".log", ".rtf",
+  ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp",
+  ".json", ".xml", ".yaml", ".yml", ".ini", ".conf",
+  ".zip", ".7z", ".rar", ".tar", ".gz",
+  ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac",
+  ".mp4", ".mov", ".mkv", ".webm", ".avi", ".3gp",
+  ".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".heic"
 ]);
 
 function normalizeBase(value) {
@@ -88,11 +98,19 @@ app.disable("x-powered-by");
 app.use(express.json({ limit: "3mb" }));
 
 const api = BASE_PATH + "api";
+const memoryStorage = multer.memoryStorage();
 const upload = multer({
-  storage: multer.memoryStorage(),
+  storage: memoryStorage,
   limits: { fileSize: MAX_IMAGE_MB * 1024 * 1024, files: 1 },
   fileFilter(_req, file, cb) {
-    cb(null, IMAGE_MIMES.has(file.mimetype));
+    cb(null, IMAGE_MIMES.has(file.mimetype) && IMAGE_MIMES.get(file.mimetype) === path.extname(file.originalname).toLowerCase());
+  }
+});
+const uploadAttachment = multer({
+  storage: memoryStorage,
+  limits: { fileSize: MAX_ATTACHMENT_MB * 1024 * 1024, files: 1 },
+  fileFilter(_req, file, cb) {
+    cb(null, ALLOWED_ATTACHMENT_EXTENSIONS.has(path.extname(file.originalname).toLowerCase()));
   }
 });
 
@@ -133,6 +151,46 @@ app.post(api + "/images", upload.single("image"), async (req, res, next) => {
       markdown: "![[" + filename + "]]",
       url: BASE_PATH + "api/images/" + encodeURIComponent(filename)
     });
+  } catch (error) { next(error); }
+});
+
+app.post(api + "/attachments", uploadAttachment.single("attachment"), async (req, res, next) => {
+  try {
+    if (!req.file) return res.status(415).json({ error: "Unsupported file type. Choose a document, archive, audio, video or image file." });
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    const filename = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14) + "-" + crypto.randomBytes(5).toString("hex") + ext;
+    await fs.writeFile(safeChild(IMAGE_DIR, filename), req.file.buffer, { flag: "wx" });
+    res.status(201).json({
+      filename,
+      markdown: "[[" + filename + "]]",
+      url: BASE_PATH + "api/attachments/" + encodeURIComponent(filename),
+      size: req.file.size
+    });
+  } catch (error) { next(error); }
+});
+
+app.get(api + "/attachments/:filename", async (req, res, next) => {
+  try {
+    const filename = path.basename(req.params.filename);
+    if (filename !== req.params.filename || filename.startsWith(".")) return res.sendStatus(400);
+    const file = safeChild(IMAGE_DIR, filename);
+    await fs.access(file);
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.download(file, filename);
+  } catch (error) {
+    if (error.code === "ENOENT") return res.sendStatus(404);
+    next(error);
+  }
+});
+
+app.delete(api + "/attachments/:filename", async (req, res, next) => {
+  try {
+    const filename = path.basename(req.params.filename);
+    if (filename !== req.params.filename || filename.startsWith(".")) return res.sendStatus(400);
+    const document = await readDocument();
+    if (document.includes(filename)) return res.status(409).json({ error: "attachment_still_referenced" });
+    await fs.rm(safeChild(IMAGE_DIR, filename), { force: true });
+    res.json({ ok: true });
   } catch (error) { next(error); }
 });
 
@@ -186,7 +244,7 @@ app.get(BASE_PATH, (_req, res) => res.sendFile(path.join(DIST_DIR, "index.html")
 app.use((error, _req, res, _next) => {
   console.error(error);
   if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
-    return res.status(413).json({ error: `Image exceeds ${MAX_IMAGE_MB} MB limit` });
+    return res.status(413).json({ error: `Attachment exceeds ${MAX_ATTACHMENT_MB} MB limit` });
   }
   res.status(500).json({ error: "internal_error", message: process.env.NODE_ENV === "production" ? "Server error" : error.message });
 });
