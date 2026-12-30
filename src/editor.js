@@ -1,5 +1,5 @@
 import { EditorView, Decoration, ViewPlugin, WidgetType, keymap } from "@codemirror/view";
-import { EditorState } from "@codemirror/state";
+import { EditorState, StateField } from "@codemirror/state";
 import { markdown } from "@codemirror/lang-markdown";
 import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
@@ -140,6 +140,39 @@ function findImageToken(documentText, relativePath) {
   return { from: match.index, to: match.index + match[0].length };
 }
 
+function buildImageBlockDecorations(state, basePath) {
+  const ranges = [];
+  const doc = state.doc;
+  const activeLine = doc.lineAt(state.selection.main.head).number;
+  const imagePattern = /!\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+
+  for (let lineNo = 1; lineNo <= doc.lines; lineNo++) {
+    const line = doc.line(lineNo);
+    if (line.number === activeLine || line.length === 0) continue;
+
+    let image;
+    while ((image = imagePattern.exec(line.text))) {
+      const rawPath = image[1].trim().replace(/\\/g, "/");
+      const prefixes = ["assets/随手贴/", "随手贴/assets/随手贴/"];
+      const prefix = prefixes.find(value => rawPath.startsWith(value));
+      if (!prefix && rawPath.includes("/")) continue;
+      const filename = prefix ? rawPath.slice(prefix.length) : rawPath;
+      if (!filename || filename.includes("/") || filename.includes("..")) continue;
+      if (!/\.(png|jpe?g|webp|gif|avif)$/i.test(filename)) continue;
+
+      const from = line.from + image.index;
+      const to = from + image[0].length;
+      ranges.push(Decoration.replace({
+        widget: new ImageWidget(rawPath, filename, basePath),
+        block: true
+      }).range(from, to));
+    }
+  }
+
+  ranges.sort((a, b) => a.from - b.from || a.to - b.to);
+  return Decoration.set(ranges, true);
+}
+
 function buildDecorations(view, basePath) {
   const ranges = [];
   const doc = view.state.doc;
@@ -171,10 +204,9 @@ function buildDecorations(view, basePath) {
         const from = line.from + image.index;
         const to = from + image[0].length;
         const isImage = /\.(png|jpe?g|webp|gif|avif)$/i.test(filename);
-        if (isImage && image[0].startsWith("![["))
-          ranges.push(Decoration.replace({ widget: new ImageWidget(rawPath, filename, basePath), block: true }).range(from, to));
-        else
+        if (!isImage || !image[0].startsWith("![[")) {
           ranges.push(Decoration.replace({ widget: new AttachmentWidget(filename, basePath) }).range(from, to));
+        }
       }
 
       const patterns = [
@@ -212,6 +244,19 @@ function buildDecorations(view, basePath) {
 }
 
 export function createMarkdownEditor({ parent, initialContent, basePath, onChange }) {
+  const imageBlockDecorations = StateField.define({
+    create(state) {
+      return buildImageBlockDecorations(state, basePath);
+    },
+    update(decorations, transaction) {
+      if (transaction.docChanged || transaction.selectionSet) {
+        return buildImageBlockDecorations(transaction.state, basePath);
+      }
+      return decorations;
+    },
+    provide: field => EditorView.decorations.from(field)
+  });
+
   const livePreview = ViewPlugin.fromClass(class {
     constructor(view) { this.decorations = buildDecorations(view, basePath); }
     update(update) {
@@ -238,6 +283,7 @@ export function createMarkdownEditor({ parent, initialContent, basePath, onChang
       history(),
       markdown(),
       syntaxHighlighting(defaultHighlightStyle),
+      imageBlockDecorations,
       livePreview,
       theme,
       EditorView.lineWrapping,
