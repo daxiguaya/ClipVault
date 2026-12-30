@@ -147,16 +147,26 @@ async function loadRemote(force = false) {
   updateStats();
 }
 async function uploadFile(file) {
+  const extensionByMime = {
+    "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp",
+    "image/gif": ".gif", "image/avif": ".avif", "application/pdf": ".pdf",
+    "text/plain": ".txt", "text/csv": ".csv", "application/zip": ".zip",
+    "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/mp4": ".m4a",
+    "video/mp4": ".mp4", "video/quicktime": ".mov"
+  };
+  const originalName = file.name || "pasted-file";
+  const hasExtension = /\\.[a-z0-9]{1,10}$/i.test(originalName);
+  const uploadName = hasExtension ? originalName : originalName + (extensionByMime[file.type] || "");
   const isImage = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"].includes(file.type);
   const form = new FormData();
   if (isImage) {
-    form.append("image", file, file.name || "pasted-image");
+    form.append("image", file, uploadName);
     const response = await fetch(api("images"), { method: "POST", body: form });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "图片添加失败");
     return result.markdown;
   }
-  form.append("attachment", file, file.name || "attachment");
+  form.append("attachment", file, uploadName);
   const response = await fetch(api("attachments"), { method: "POST", body: form });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "附件添加失败");
