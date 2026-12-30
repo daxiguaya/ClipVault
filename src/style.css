@@ -62,7 +62,7 @@ button { font: inherit; cursor: pointer; }
 .cv-image-embed { display: block; margin: 14px 0 20px; max-width: min(100%, 720px); }
 .cv-image-embed img { display: block; max-width: 100%; max-height: 520px; object-fit: contain; border-radius: 10px; cursor: zoom-in; }
 .cv-image-tools { display: flex; gap: 7px; padding-top: 6px; }
-.cv-image-tools button { border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 4px 7px; border-radius: 5px; }
+.cv-image-tools button, .cv-image-save { border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 4px 7px; border-radius: 5px; text-decoration: none; }
 .cv-image-tools button:hover { background: var(--accent-soft); color: var(--accent); }
 .cv-attachment-card { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin: 4px 3px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--accent-soft); vertical-align: middle; font-size: 12px; }
 .cv-attachment-icon { display: grid; place-items: center; min-width: 30px; height: 28px; padding: 0 4px; border-radius: 6px; background: var(--panel); color: var(--accent); font-size: 9px; font-weight: 800; }
