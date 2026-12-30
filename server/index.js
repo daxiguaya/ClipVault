@@ -163,9 +163,10 @@ app.post(api + "/attachments", uploadAttachment.single("attachment"), async (req
     const originalName = path.basename(req.file.originalname.replace(/\\/g, "/")).replace(/[\u0000-\u001f]/g, "").slice(-100) || ("attachment" + ext);
     const filename = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14) + "-" + crypto.randomBytes(5).toString("hex") + "-" + originalName;
     await fs.writeFile(safeChild(IMAGE_DIR, filename), req.file.buffer, { flag: "wx" });
+    const isPreviewableImage = /\\.(png|jpe?g|webp|gif|avif)$/i.test(ext);
     res.status(201).json({
       filename,
-      markdown: "[[" + filename + "]]",
+      markdown: (isPreviewableImage ? "![" : "[") + "[" + filename + "]]",
       url: BASE_PATH + "api/attachments/" + encodeURIComponent(filename),
       size: req.file.size
     });
