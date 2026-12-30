@@ -1,6 +1,7 @@
 import { EditorView, Decoration, ViewPlugin, WidgetType, keymap } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { markdown } from "@codemirror/lang-markdown";
+import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 
 class ImageWidget extends WidgetType {
@@ -166,6 +167,7 @@ export function createMarkdownEditor({ parent, initialContent, basePath, onChang
     extensions: [
       history(),
       markdown(),
+      syntaxHighlighting(defaultHighlightStyle),
       livePreview,
       theme,
       EditorView.lineWrapping,
