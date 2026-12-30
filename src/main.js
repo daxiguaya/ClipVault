@@ -1,0 +1,249 @@
+import { createMarkdownEditor } from "./editor.js";
+import "./style.css";
+
+const BASE = import.meta.env.BASE_URL.endsWith("/") ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + "/";
+const api = (name) => BASE + "api/" + name;
+const app = document.querySelector("#app");
+
+app.innerHTML = `
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">贴</span><div><h1>随手贴</h1><p>跨设备 · Markdown · 自动保存</p></div></div>
+      <div class="top-actions">
+        <span id="save-state" class="save-state"><i></i>正在连接</span>
+        <button id="clear-all" class="icon-button" type="button" title="清空全部内容" aria-label="清空全部内容">清空</button>
+      </div>
+    </header>
+    <section id="conflict" class="conflict hidden" role="alert">
+      <div><strong>检测到其他设备修改</strong><p>为了避免覆盖内容，已暂停自动保存。请选择载入远端版本，或先复制本地内容再处理。</p></div>
+      <div class="conflict-actions"><button id="reload-remote" type="button">载入远端</button><button id="copy-local" type="button">复制本地内容</button></div>
+    </section>
+    <section class="editor-shell">
+      <div id="editor" aria-label="随手贴 Markdown 编辑器"></div>
+    </section>
+    <footer class="footer"><span id="doc-stats">Markdown 文档</span><span>直接粘贴文字或图片 · 无需上传按钮</span></footer>
+  </main>
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true"><button id="close-lightbox" type="button" aria-label="关闭">×</button><img id="lightbox-image" alt=""></div>
+  <div id="toast" class="toast" aria-live="polite"></div>
+`;
+
+const statusEl = document.querySelector("#save-state");
+const conflictEl = document.querySelector("#conflict");
+const toastEl = document.querySelector("#toast");
+const statsEl = document.querySelector("#doc-stats");
+let editor;
+let baseHash = "";
+let dirty = false;
+let saving = false;
+let saveAgain = false;
+let saveTimer;
+let toastTimer;
+let pendingImageDeletes = new Set();
+let cleanupUnusedAfterSave = false;
+let remoteConflict = null;
+
+function status(kind, label) {
+  statusEl.className = "save-state " + kind;
+  statusEl.querySelector("i").textContent = "";
+  statusEl.lastChild.textContent = label;
+}
+function toast(message) {
+  toastEl.textContent = message;
+  toastEl.classList.add("visible");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove("visible"), 2600);
+}
+function updateStats() {
+  const value = editor?.getValue() || "";
+  const chars = [...value].length;
+  const images = (value.match(/!\\[\\[/g) || []).length;
+  statsEl.textContent = chars.toLocaleString("zh-CN") + " 字符 · " + images + " 张图片";
+}
+async function getDocument() {
+  const response = await fetch(api("document"), { cache: "no-store" });
+  if (!response.ok) throw new Error("无法读取随手贴.md");
+  return response.json();
+}
+function showConflict(remote) {
+  remoteConflict = remote;
+  conflictEl.classList.remove("hidden");
+  status("conflict", "存在修改冲突");
+}
+function hideConflict() {
+  remoteConflict = null;
+  conflictEl.classList.add("hidden");
+}
+function scheduleSave() {
+  if (remoteConflict) return;
+  dirty = true;
+  status("pending", "等待自动保存");
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveDocument, 650);
+  updateStats();
+}
+async function saveDocument() {
+  if (!editor || remoteConflict || !dirty) return;
+  if (saving) { saveAgain = true; return; }
+  saving = true;
+  const snapshot = editor.getValue();
+  status("saving", "正在保存");
+  try {
+    const response = await fetch(api("document"), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: snapshot, baseHash })
+    });
+    const result = await response.json();
+    if (response.status === 409) {
+      showConflict({ content: result.content, hash: result.hash });
+      return;
+    }
+    if (!response.ok) throw new Error(result.message || result.error || "保存失败");
+    baseHash = result.hash;
+    dirty = editor.getValue() !== snapshot;
+    status(dirty ? "pending" : "saved", dirty ? "有新修改" : "已保存");
+    if (!dirty) {
+      for (const filename of pendingImageDeletes) {
+        const deleted = await fetch(api("images/" + encodeURIComponent(filename)), { method: "DELETE" });
+        if (!deleted.ok && deleted.status !== 404) toast("有图片仍被引用，未删除附件");
+      }
+      pendingImageDeletes.clear();
+      if (cleanupUnusedAfterSave) {
+        await fetch(api("images-unused"), { method: "DELETE" });
+        cleanupUnusedAfterSave = false;
+      }
+    } else {
+      saveAgain = true;
+    }
+  } catch (error) {
+    status("error", "保存失败");
+    toast(error.message + "；请勿关闭页面");
+  } finally {
+    saving = false;
+    if (saveAgain && !remoteConflict) {
+      saveAgain = false;
+      if (dirty) saveTimer = setTimeout(saveDocument, 150);
+    }
+  }
+}
+async function loadRemote(force = false) {
+  const remote = remoteConflict || await getDocument();
+  if (!force && dirty) return showConflict(remote);
+  editor.setValue(remote.content);
+  baseHash = remote.hash;
+  dirty = false;
+  hideConflict();
+  status("saved", "已同步");
+  updateStats();
+}
+async function uploadPastedImage(file) {
+  const form = new FormData();
+  form.append("image", file, file.name || "pasted-image");
+  const response = await fetch(api("images"), { method: "POST", body: form });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "图片粘贴失败");
+  return result.markdown;
+}
+
+try {
+  const initial = await getDocument();
+  baseHash = initial.hash;
+  editor = createMarkdownEditor({
+    parent: document.querySelector("#editor"),
+    initialContent: initial.content,
+    basePath: BASE,
+    onChange: scheduleSave
+  });
+  status("saved", "已连接");
+  updateStats();
+} catch (error) {
+  status("error", "连接失败");
+  toast(error.message);
+}
+
+document.querySelector("#editor").addEventListener("paste", async (event) => {
+  const items = [...(event.clipboardData?.items || [])];
+  const images = items.map(item => item.kind === "file" ? item.getAsFile() : null).filter(file => file && file.type.startsWith("image/"));
+  if (!images.length) return;
+  event.preventDefault();
+  if (remoteConflict) return toast("存在修改冲突，请先处理后再粘贴");
+  try {
+    const markdownParts = [];
+    for (const image of images) markdownParts.push(await uploadPastedImage(image));
+    editor.insertAtSelection("\n" + markdownParts.join("\n") + "\n");
+    toast(images.length > 1 ? "图片已粘贴并保存" : "图片已粘贴并保存");
+  } catch (error) {
+    toast(error.message);
+  }
+});
+
+window.addEventListener("clipvault:image-delete", event => {
+  pendingImageDeletes.add(event.detail.filename);
+  scheduleSave();
+});
+window.addEventListener("clipvault:notice", event => toast(event.detail));
+window.addEventListener("clipvault:lightbox", event => {
+  document.querySelector("#lightbox-image").src = event.detail.src;
+  document.querySelector("#lightbox-image").alt = event.detail.alt || "";
+  document.querySelector("#lightbox").classList.remove("hidden");
+});
+
+document.querySelector("#close-lightbox").addEventListener("click", () => document.querySelector("#lightbox").classList.add("hidden"));
+document.querySelector("#lightbox").addEventListener("click", event => {
+  if (event.target.id === "lightbox") event.currentTarget.classList.add("hidden");
+});
+document.querySelector("#clear-all").addEventListener("click", () => {
+  if (!editor) return;
+  if (!confirm("确定清空随手贴的全部文字和图片吗？此操作无法撤销。")) return;
+  if (remoteConflict) return toast("请先处理修改冲突");
+  editor.setValue("");
+  cleanupUnusedAfterSave = true;
+  scheduleSave();
+});
+
+document.querySelector("#reload-remote").addEventListener("click", async () => {
+  if (!remoteConflict) return;
+  editor.setValue(remoteConflict.content);
+  baseHash = remoteConflict.hash;
+  dirty = false;
+  hideConflict();
+  status("saved", "已载入远端版本");
+  updateStats();
+});
+document.querySelector("#copy-local").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(editor.getValue());
+    toast("本地 Markdown 已复制，请先保存到其他位置");
+  } catch { toast("复制失败，请手动选择编辑器内容复制"); }
+});
+
+function connectSocket() {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(protocol + "//" + location.host + BASE + "ws");
+  socket.addEventListener("message", async event => {
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (message.type !== "document" || message.hash === baseHash) return;
+    try {
+      const remote = await getDocument();
+      if (remote.hash === baseHash) return;
+      if (dirty) showConflict(remote);
+      else {
+        editor.setValue(remote.content);
+        baseHash = remote.hash;
+        status("saved", "已同步其他设备修改");
+        updateStats();
+      }
+    } catch { status("error", "同步检查失败"); }
+  });
+  socket.addEventListener("close", () => {
+    status(dirty ? "pending" : "offline", dirty ? "等待保存" : "实时连接中断");
+    setTimeout(connectSocket, 2500);
+  });
+  socket.addEventListener("error", () => socket.close());
+}
+connectSocket();
+
+window.addEventListener("beforeunload", event => {
+  if (dirty) { event.preventDefault(); event.returnValue = ""; }
+});
