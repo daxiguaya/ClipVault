@@ -16,6 +16,13 @@ const MAX_IMAGE_MB = Math.max(1, Number(process.env.MAX_IMAGE_MB || 20));
 const MAX_ATTACHMENT_MB = Math.max(1, Number(process.env.MAX_ATTACHMENT_MB || 100));
 const BASE_PATH = normalizeBase(process.env.BASE_PATH || "/clipvault/");
 const DOC_PATH = path.resolve(DATA_DIR, CLIPBOARD_FILE);
+const SYNOLOGY_API_URL = (process.env.SYNOLOGY_API_URL || "").trim();
+const SYNOLOGY_API_USERNAME = (process.env.SYNOLOGY_API_USERNAME || "").trim();
+const SYNOLOGY_API_PASSWORD = process.env.SYNOLOGY_API_PASSWORD || "";
+const SYNOLOGY_FILESTATION_PATH = (process.env.SYNOLOGY_FILESTATION_PATH || "").trim();
+const synologyConfigValues = [SYNOLOGY_API_URL, SYNOLOGY_API_USERNAME, SYNOLOGY_API_PASSWORD, SYNOLOGY_FILESTATION_PATH];
+const synologyDriveEnabled = synologyConfigValues.every(Boolean);
+const synologyDrivePartiallyConfigured = synologyConfigValues.some(Boolean) && !synologyDriveEnabled;
 const IMAGE_DIR = path.resolve(DATA_DIR, ATTACHMENTS_DIR);
 const DIST_DIR = path.resolve(here, "../dist");
 const IMAGE_MIMES = new Map([
@@ -99,6 +106,7 @@ async function writeDocument(content, expectedHash) {
     temp = "";
     const hash = sha(content);
     lastSeenHash = hash;
+    scheduleSynologyDriveNotification(content);
     pendingExternalHash = "";
     pendingExternalCount = 0;
     broadcast({ type: "document", hash, modifiedAt: Date.now() });
@@ -108,6 +116,110 @@ async function writeDocument(content, expectedHash) {
     release();
   }
 }
+// File Station re-upload is the proven DSM-side notification mechanism for
+// this bind-mounted Markdown file. Keep it optional and server-side only.
+async function notifySynologyDrive(content) {
+  const endpoint = new URL(SYNOLOGY_API_URL);
+  if (!["http:", "https:"].includes(endpoint.protocol)) {
+    throw new Error("SYNOLOGY_API_URL must use HTTP or HTTPS");
+  }
+
+  const timeout = () => AbortSignal.timeout(10000);
+  const loginResponse = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      api: "SYNO.API.Auth",
+      version: "7",
+      method: "login",
+      account: SYNOLOGY_API_USERNAME,
+      passwd: SYNOLOGY_API_PASSWORD,
+      session: "FileStation",
+      format: "sid"
+    }),
+    signal: timeout(),
+    redirect: "error"
+  });
+  const login = await loginResponse.json();
+  if (!loginResponse.ok || !login.success || !login.data?.sid) {
+    throw new Error(`DSM API login failed (HTTP ${loginResponse.status}, API ${login.error?.code ?? "unknown"})`);
+  }
+
+  const sid = login.data.sid;
+  try {
+    const form = new FormData();
+    form.append("api", "SYNO.FileStation.Upload");
+    form.append("version", "3");
+    form.append("method", "upload");
+    form.append("path", SYNOLOGY_FILESTATION_PATH);
+    form.append("create_parents", "false");
+    form.append("overwrite", "overwrite");
+    form.append(
+      "file",
+      new Blob([Buffer.from(content, "utf8")], { type: "text/markdown" }),
+      path.basename(CLIPBOARD_FILE)
+    );
+
+    const uploadUrl = new URL(endpoint);
+    uploadUrl.searchParams.set("_sid", sid);
+    const uploadResponse = await fetch(uploadUrl, {
+      method: "POST",
+      body: form,
+      signal: timeout(),
+      redirect: "error"
+    });
+    const uploaded = await uploadResponse.json();
+    if (!uploadResponse.ok || !uploaded.success) {
+      throw new Error(`File Station upload failed (HTTP ${uploadResponse.status}, API ${uploaded.error?.code ?? "unknown"})`);
+    }
+    return uploaded.data;
+  } finally {
+    // Logout is best-effort; never let cleanup failure affect a saved document.
+    fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        api: "SYNO.API.Auth",
+        version: "7",
+        method: "logout",
+        session: "FileStation",
+        _sid: sid
+      }),
+      signal: AbortSignal.timeout(3000),
+      redirect: "error"
+    }).catch(() => {});
+  }
+}
+
+// Coalesce rapid saves while serializing DSM uploads. If another save occurs
+// during an upload, only the newest pending document is uploaded next.
+let synologyNotifyPending = null;
+let synologyNotifyRunning = false;
+function scheduleSynologyDriveNotification(content) {
+  if (!synologyDriveEnabled) return;
+  synologyNotifyPending = content;
+  if (synologyNotifyRunning) return;
+
+  synologyNotifyRunning = true;
+  void (async () => {
+    try {
+      while (synologyNotifyPending !== null) {
+        const nextContent = synologyNotifyPending;
+        synologyNotifyPending = null;
+        try {
+          const result = await notifySynologyDrive(nextContent);
+          console.log(`Synology Drive notified through File Station (pid: ${result?.pid ?? "n/a"}).`);
+        } catch (error) {
+          console.error("Synology Drive File Station notification failed:", error.message);
+        }
+      }
+    } finally {
+      synologyNotifyRunning = false;
+      if (synologyNotifyPending !== null) scheduleSynologyDriveNotification(synologyNotifyPending);
+    }
+  })();
+}
+
 function markdownImageReference(filename) {
   return filename;
 }
@@ -315,6 +427,8 @@ setInterval(async () => {
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`ClipVault listening on :${PORT}${BASE_PATH}`);
+  console.log(`Synology Drive File Station notification: ${synologyDriveEnabled ? "enabled" : synologyDrivePartiallyConfigured ? "disabled (incomplete configuration)" : "disabled"}`);
+  if (synologyDrivePartiallyConfigured) console.warn("Set SYNOLOGY_API_URL, SYNOLOGY_API_USERNAME, SYNOLOGY_API_PASSWORD and SYNOLOGY_FILESTATION_PATH together to enable DSM notifications.");
   console.log(`Markdown: ${DOC_PATH}`);
   console.log(`Images: ${IMAGE_DIR}`);
 });
