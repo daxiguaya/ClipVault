@@ -9,7 +9,11 @@ services:
     ports:
       - "${APP_PORT:-3088}:3088"
     volumes:
-      - "${NAS_DATA_PATH}:${CONTAINER_DATA_PATH:-/data}"
+      - type: bind
+        source: ${NAS_DATA_PATH:?Set NAS_DATA_PATH in .env}
+        target: ${CONTAINER_DATA_PATH:-/data}
+        bind:
+          create_host_path: false
     environment:
       NODE_ENV: production
       PORT: 3088
