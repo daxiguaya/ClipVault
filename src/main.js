@@ -175,8 +175,8 @@ async function uploadFile(file) {
 async function addFiles(files) {
   if (!editor || !files.length) return;
   if (remoteConflict) return toast("存在修改冲突，请先处理后再添加附件");
+  const markdown = [];
   try {
-    const markdown = [];
     for (const file of files) {
       status("saving", "正在添加附件");
       markdown.push(await uploadFile(file));
@@ -184,7 +184,8 @@ async function addFiles(files) {
     editor.insertAtSelection("\n" + markdown.join("\n") + "\n");
     toast(files.length === 1 ? "附件已添加并自动保存" : files.length + " 个附件已添加并自动保存");
   } catch (error) {
-    toast(error.message);
+    if (markdown.length) editor.insertAtSelection("\\n" + markdown.join("\\n") + "\\n");
+    toast(markdown.length ? error.message + "；已成功添加的附件已保留" : error.message);
     status("error", "附件添加失败");
   }
 }
@@ -255,7 +256,7 @@ document.querySelector("#lightbox").addEventListener("click", event => {
 });
 document.querySelector("#clear-all").addEventListener("click", () => {
   if (!editor) return;
-  if (!confirm("确定清空随手贴的全部文字和图片吗？此操作无法撤销。")) return;
+  if (!confirm("确定清空随手贴的全部文字和附件吗？此操作无法撤销。")) return;
   if (remoteConflict) return toast("请先处理修改冲突");
   editor.setValue("");
   cleanupUnusedAfterSave = true;
