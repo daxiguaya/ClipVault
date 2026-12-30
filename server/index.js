@@ -179,8 +179,8 @@ async function notifySynologyDrive(content) {
 }
 
 const SYNOLOGY_ASSET_DIRECTORY = path.posix.join(
-  SYNOLOGY_FILESTATION_PATH.replace(/\\\\/g, "/").replace(/\\/+$/, ""),
-  ...ATTACHMENTS_DIR.replace(/\\\\/g, "/").split("/").filter(Boolean)
+  SYNOLOGY_FILESTATION_PATH.replace(/\/+$/, ""),
+  ...ATTACHMENTS_DIR.split("/").filter(Boolean)
 );
 
 async function notifySynologyAssetUpload(filePath, filename) {
