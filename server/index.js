@@ -129,7 +129,7 @@ app.post(api + "/images", upload.single("image"), async (req, res, next) => {
     res.status(201).json({
       filename,
       path: relative,
-      markdown: "![[ " + relative + " ]]".replace("![[ ", "![[").replace(" ]]", "]]"),
+      markdown: "![[" + filename + "]]",
       url: BASE_PATH + "api/images/" + encodeURIComponent(filename)
     });
   } catch (error) { next(error); }
