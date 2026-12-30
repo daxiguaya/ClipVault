@@ -81,6 +81,8 @@ function markdownImageReference(filename) {
   return filename;
 }
 let lastSeenHash = "";
+let pendingExternalHash = "";
+let pendingExternalCount = 0;
 const app = express();
 app.disable("x-powered-by");
 app.use(express.json({ limit: "3mb" }));
@@ -98,7 +100,6 @@ app.get(api + "/document", async (_req, res, next) => {
   try {
     const content = await readDocument();
     const hash = sha(content);
-    lastSeenHash = hash;
     res.json({ content, hash, modifiedAt: (await fs.stat(DOC_PATH)).mtimeMs });
   } catch (error) { next(error); }
 });
@@ -209,8 +210,21 @@ lastSeenHash = sha(await readDocument());
 setInterval(async () => {
   try {
     const current = sha(await readDocument());
-    if (current !== lastSeenHash) {
+    if (current === lastSeenHash) {
+      pendingExternalHash = "";
+      pendingExternalCount = 0;
+      return;
+    }
+    if (current === pendingExternalHash) pendingExternalCount++;
+    else {
+      pendingExternalHash = current;
+      pendingExternalCount = 1;
+    }
+    // Wait for two identical reads so editor/Drive atomic-save activity settles.
+    if (pendingExternalCount >= 2) {
       lastSeenHash = current;
+      pendingExternalHash = "";
+      pendingExternalCount = 0;
       broadcast({ type: "document", hash: current, modifiedAt: Date.now(), external: true });
     }
   } catch (error) { console.error("Document watcher:", error.message); }
