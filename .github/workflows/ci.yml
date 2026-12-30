@@ -19,6 +19,8 @@ jobs:
       - run: npm run build
       - name: Build Docker image
         run: docker build --build-arg BASE_PATH=/clipvault/ -t clipvault:ci .
+      - name: Validate Compose configuration
+        run: NAS_DATA_PATH=/tmp/clipvault-compose-test docker compose config --quiet
       - name: Container API smoke test
         shell: bash
         run: |
