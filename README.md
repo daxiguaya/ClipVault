@@ -43,9 +43,9 @@
 
 首版不是完整 Obsidian 替代品，不解析 Vault 中其他笔记的双链，也不实现多人逐字符协同编辑。无口令意味着任何能访问该地址的人都能读写和清空内容，建议只通过可信网络或 Tailscale 暴露。
 
-## Synology Drive 外部写入通知
+## Synology Drive 更新通知
 
-如果 Docker bind mount 写入的文件在 File Station 中已更新、但 Synology Drive 网页端延迟刷新，可在 NAS 主机运行轻量通知脚本。先按 [Synology Drive 配置说明](docs/SYNOLOGY-DRIVE.md) 手动验证，再设置 DSM 开机任务。该脚本只监控 `随手贴.md`，不修改正文或 Drive 数据库。
+在部分 DSM 环境中，Docker bind mount 写入后 Synology Drive 网页端可能延迟刷新。ClipVault 可在 Markdown 保存成功后，通过 DSM File Station API 覆盖同一文件，触发 Drive 识别更新。该功能可选配置，不需要常驻 watcher、DSM 开机任务或额外容器。配置方法见 [Synology Drive 配置说明](docs/SYNOLOGY-DRIVE.md)。
 
 ## 开发
 

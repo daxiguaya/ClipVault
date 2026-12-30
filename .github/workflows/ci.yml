@@ -16,6 +16,7 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm run check
+      - run: npm run test:synology
       - run: npm run build
       - name: Build Docker image
         run: docker build --build-arg BASE_PATH=/clipvault/ -t clipvault:ci .

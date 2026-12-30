@@ -23,6 +23,10 @@ services:
       ATTACHMENTS_DIR: ${ATTACHMENTS_DIR:-assets/随手贴}
       MAX_IMAGE_MB: ${MAX_IMAGE_MB:-20}
       MAX_ATTACHMENT_MB: ${MAX_ATTACHMENT_MB:-100}
+      SYNOLOGY_API_URL: ${SYNOLOGY_API_URL:-}
+      SYNOLOGY_API_USERNAME: ${SYNOLOGY_API_USERNAME:-}
+      SYNOLOGY_API_PASSWORD: ${SYNOLOGY_API_PASSWORD:-}
+      SYNOLOGY_FILESTATION_PATH: ${SYNOLOGY_FILESTATION_PATH:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3088' + (process.env.BASE_PATH || '/') + 'health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
