@@ -64,6 +64,13 @@ button { font: inherit; cursor: pointer; }
 .cv-image-tools { display: flex; gap: 7px; padding-top: 6px; }
 .cv-image-tools button { border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 4px 7px; border-radius: 5px; }
 .cv-image-tools button:hover { background: var(--accent-soft); color: var(--accent); }
+.cv-attachment-card { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin: 4px 3px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--accent-soft); vertical-align: middle; font-size: 12px; }
+.cv-attachment-icon { display: grid; place-items: center; min-width: 30px; height: 28px; padding: 0 4px; border-radius: 6px; background: var(--panel); color: var(--accent); font-size: 9px; font-weight: 800; }
+.cv-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: min(48vw, 360px); color: var(--text); }
+.cv-attachment-save, .cv-attachment-remove { flex: 0 0 auto; border: 0; background: transparent; color: var(--accent); text-decoration: none; font-size: 11px; padding: 3px 4px; }
+.cv-attachment-remove { color: var(--danger); }
+.cv-attachment-save:hover, .cv-attachment-remove:hover { text-decoration: underline; }
+.upload-button { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .footer { display: flex; justify-content: space-between; gap: 12px; padding: 11px 4px 0; color: var(--muted); font-size: 11px; }
 .conflict { margin: 0 0 12px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border: 1px solid #c88b62; border-radius: 12px; background: color-mix(in srgb, #d7a06b 12%, var(--panel)); }
 .conflict strong { font-size: 13px; }
