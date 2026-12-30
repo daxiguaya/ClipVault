@@ -65,8 +65,9 @@ tail -n 30 /volume1/docker/clipvault/synology-drive-notify.log
 如需停止：
 
 ```sh
-pkill -f '/volume1/docker/clipvault/scripts/synology-drive-notify.sh'
-rmdir /tmp/clipvault-drive-notify.lock 2>/dev/null || true
+ps | grep '[s]ynology-drive-notify.sh'
+# 找到对应 PID 后执行：kill <PID>
+# 脚本退出时会自动清理锁目录。
 ```
 
 ## 回退
