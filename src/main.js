@@ -118,6 +118,7 @@ async function saveDocument() {
   } catch (error) {
     status("error", "保存失败");
     toast(error.message + "；请勿关闭页面");
+    if (!remoteConflict) saveTimer = setTimeout(saveDocument, 2500);
   } finally {
     saving = false;
     if (saveAgain && !remoteConflict) {
@@ -223,7 +224,7 @@ function connectSocket() {
   socket.addEventListener("message", async event => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
-    if (message.type !== "document" || message.hash === baseHash) return;
+    if (message.type !== "document" || message.hash === baseHash || saving) return;
     try {
       const remote = await getDocument();
       if (remote.hash === baseHash) return;
