@@ -52,3 +52,11 @@ jobs:
             -F "image=@$RUNNER_TEMP/test.png;type=image/png")
           printf '%s' "$UPLOAD" | node -e 'const x=JSON.parse(require("fs").readFileSync(0,"utf8")); if(x.markdown !== "![[ "+x.filename+"]]" && x.markdown !== "![["+x.filename+"]]") process.exit(1)'
           test -n "$(find "$RUNNER_TEMP/clipvault-data/assets/随手贴" -type f -print -quit)"
+          printf 'clipvault attachment test\\n' > "$RUNNER_TEMP/readme.txt"
+          ATTACHMENT=$(curl -fsS -X POST http://127.0.0.1:3088/clipvault/api/attachments \\
+            -F "attachment=@$RUNNER_TEMP/readme.txt;type=text/plain")
+          ATTACHMENT_NAME=$(printf '%s' "$ATTACHMENT" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).filename')
+          printf '%s' "$ATTACHMENT" | node -e 'const x=JSON.parse(require("fs").readFileSync(0,"utf8")); if(x.markdown !== "[["+x.filename+"]]") process.exit(1)'
+          curl -fsS "http://127.0.0.1:3088/clipvault/api/attachments/$ATTACHMENT_NAME" -o "$RUNNER_TEMP/downloaded.txt"
+          cmp "$RUNNER_TEMP/readme.txt" "$RUNNER_TEMP/downloaded.txt"
+          printf 'attachment upload/download passed\\n'
