@@ -19,7 +19,7 @@ SYNOLOGY_FILESTATION_PATH=/homes/你的DSM账号/SynologyDrive/obsidian/你的�
 
 - `SYNOLOGY_API_URL`：DSM WebAPI 的 `entry.cgi` 地址。HTTP 5000 在项目 NAS 内网环境中已实测；如使用 HTTPS，请确保容器信任 DSM 证书。
 - `SYNOLOGY_API_USERNAME` / `SYNOLOGY_API_PASSWORD`：DSM 账号凭据。建议使用仅对目标目录有必要读写权限的账号。
-- `SYNOLOGY_FILESTATION_PATH`：File Station 中包含主 Markdown 文件的目录路径，不是 Linux 文件系统路径。Linux 路径例如 `/volume1/homes/账号/...`，File Station 路径通常从共享文件夹名开始，例如 `/homes/账号/...`。
+- `SYNOLOGY_FILESTATION_PATH`：File Station 中包含主 Markdown 文件的目录路径，不是 NAS 主机上的 Linux 文件系统路径。请按 DSM File Station 中显示的目录层级填写；不要直接照搬其他 NAS 的路径。
 
 ClipVault 使用 `CLIPBOARD_FILE` 作为 Markdown 文件名，并在该目录下拼接 `ATTACHMENTS_DIR` 作为附件目录。例如默认配置下：
 
