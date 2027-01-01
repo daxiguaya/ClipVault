@@ -90,4 +90,4 @@ jobs:
           printf '%s' "$UTF8_ATTACHMENT" | node -e 'const x=JSON.parse(require("fs").readFileSync(0,"utf8")); if(!x.filename.endsWith("中文测试文档.txt") || x.markdown !== "[["+x.filename+"]]") process.exit(1)'
           curl -fsS "http://127.0.0.1:3088/clipvault/api/attachments/$(node -p 'encodeURIComponent(process.argv[1])' "$UTF8_NAME")" -o "$RUNNER_TEMP/downloaded-中文.txt"
           cmp "$RUNNER_TEMP/中文测试文档.txt" "$RUNNER_TEMP/downloaded-中文.txt"
-          printf 'ASCII and UTF-8 attachment upload/download passed\\n'
+          printf 'ASCII and UTF-8 attachment upload/download passed\n'
