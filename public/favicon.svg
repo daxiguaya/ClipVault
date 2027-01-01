@@ -1,33 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
   <title id="title">ClipVault</title>
-  <defs>
-    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#253B72"/>
-      <stop offset="1" stop-color="#111C3D"/>
-    </linearGradient>
-    <linearGradient id="paper" x1="35" y1="24" x2="91" y2="104" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#DCEBFA"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="77" y1="72" x2="112" y2="108" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#55E1C1"/>
-      <stop offset="1" stop-color="#20B9A8"/>
-    </linearGradient>
-    <filter id="shadow" x="18" y="14" width="94" height="106" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
-      <feGaussianBlur stdDeviation="4"/>
-    </filter>
-  </defs>
-  <rect width="128" height="128" rx="29" fill="url(#bg)"/>
-  <path d="M31 29a9 9 0 0 1 9-9h39l19 19v57a9 9 0 0 1-9 9H40a9 9 0 0 1-9-9V29Z" fill="#07132E" opacity=".35" filter="url(#shadow)"/>
-  <path d="M31 28a9 9 0 0 1 9-9h38l19 19v56a9 9 0 0 1-9 9H40a9 9 0 0 1-9-9V28Z" fill="url(#paper)"/>
-  <path d="M78 19v13a6 6 0 0 0 6 6h13L78 19Z" fill="#B9D4EA"/>
-  <rect x="48" y="13" width="32" height="15" rx="7.5" fill="#72E3CF"/>
-  <rect x="54" y="17" width="20" height="7" rx="3.5" fill="#1B4560"/>
-  <path d="M46 51h35M46 63h26M46 75h19" stroke="#91A9C3" stroke-width="5" stroke-linecap="round"/>
-  <circle cx="91" cy="91" r="22" fill="#10264A" opacity=".18"/>
-  <circle cx="88" cy="87" r="22" fill="url(#accent)"/>
-  <path d="M81 87v-4.5a7 7 0 0 1 14 0V87" fill="none" stroke="#103B4A" stroke-width="4.5" stroke-linecap="round"/>
-  <rect x="77" y="85" width="22" height="17" rx="5" fill="#103B4A"/>
-  <circle cx="88" cy="93" r="2.3" fill="#8CF4DB"/>
-  <path d="M88 95v3" stroke="#8CF4DB" stroke-width="2" stroke-linecap="round"/>
+  <rect width="128" height="128" rx="28" fill="#E8F5E9"/>
+  <text x="64" y="91" text-anchor="middle"
+        font-family="system-ui, -apple-system, 'Microsoft YaHei', sans-serif"
+        font-size="82" font-weight="800" fill="#2E7D32">贴</text>
 </svg>
