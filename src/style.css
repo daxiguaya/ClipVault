@@ -100,3 +100,30 @@ button { font: inherit; cursor: pointer; }
   .conflict { align-items: flex-start; flex-direction: column; }
   .conflict-actions { width: 100%; }
 }
+
+
+/* Real-time notification state is independent from document save state. */
+.sync-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.sync-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sync-state.connected { color: #5b9b70; }
+.sync-state.connecting { color: #b18a45; }
+.sync-state.disconnected { color: var(--danger); }
+.sync-state.paused { color: var(--muted); }
+
+@media (max-width: 520px) {
+  .sync-state { font-size: 10px; }
+}
