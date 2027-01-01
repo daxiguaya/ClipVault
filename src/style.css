@@ -89,8 +89,8 @@ button { font: inherit; cursor: pointer; }
   .brand-mark { width: 36px; height: 36px; border-radius: 11px; font-size: 19px; }
   .brand h1 { font-size: 17px; }
   .brand p { font-size: 10px; }
-  .top-actions { gap: 8px; }
-  .save-state { font-size: 10px; }
+  .top-actions { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .save-state, .sync-state { font-size: 10px; }
   .icon-button { padding: 7px 9px; }
   .editor-shell { min-height: 0; flex: 1; border-radius: 12px; }
   #editor { height: calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
