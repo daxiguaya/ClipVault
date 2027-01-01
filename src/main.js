@@ -225,7 +225,7 @@ async function initializeEditor() {
       basePath: BASE,
       onChange: scheduleSave
     });
-    status("saved", "已连接");
+    status("saved", "已保存");
     updateStats();
   } catch (error) {
     status("error", "连接失败");
@@ -317,7 +317,7 @@ async function checkRemoteDocument() {
       if (dirty) showConflict(remote);
       else applyRemoteDocument(remote, "已同步其他设备修改");
     } catch {
-      status("error", "同步检查失败");
+      syncStatus("warning", "远端检查失败");
     }
   })();
 
