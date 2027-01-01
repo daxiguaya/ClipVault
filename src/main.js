@@ -395,13 +395,13 @@ function pauseSocket() {
   const current = socket;
   socket = null;
   if (current && current.readyState < WebSocket.CLOSING) current.close(1000, "tab-hidden");
-  syncStatus("paused", "后台已暂停实时同步");
+  syncStatus("paused", "后台暂停");
 }
 
 function resumeSocket() {
   if (document.visibilityState !== "visible") return;
   if (socket?.readyState === WebSocket.OPEN) {
-    syncStatus("connected", "实时同步正常");
+    syncStatus("connected", "实时同步");
     void checkRemoteDocument();
     return;
   }
