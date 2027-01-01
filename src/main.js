@@ -327,11 +327,53 @@ async function checkRemoteDocument() {
   }
 }
 
+// Manage the WebSocket as a page lifecycle resource. Hidden tabs and long-idle
+// tabs release the connection; returning to the tab or interacting reconnects it.
+let socket = null;
+let socketReconnectTimer = null;
+let socketPaused = false;
+let idleTimer = null;
+const SOCKET_IDLE_MS = 5 * 60 * 1000;
+const SOCKET_RECONNECT_MS = 2500;
+
+function clearSocketReconnect() {
+  clearTimeout(socketReconnectTimer);
+  socketReconnectTimer = null;
+}
+
+function closeSocket(reason = "idle") {
+  socketPaused = true;
+  clearSocketReconnect();
+  const current = socket;
+  socket = null;
+  if (current && current.readyState < WebSocket.CLOSING) {
+    current.close(1000, reason);
+  }
+}
+
+function scheduleSocketReconnect() {
+  if (socketPaused || document.visibilityState !== "visible" || socketReconnectTimer) return;
+  socketReconnectTimer = setTimeout(() => {
+    socketReconnectTimer = null;
+    connectSocket();
+  }, SOCKET_RECONNECT_MS);
+}
+
 function connectSocket() {
+  if (socketPaused || document.visibilityState !== "visible") return;
+  if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) return;
+
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(protocol + "//" + location.host + BASE + "ws");
-  socket.addEventListener("open", () => { void checkRemoteDocument(); });
-  socket.addEventListener("message", event => {
+  const current = new WebSocket(protocol + "//" + location.host + BASE + "ws");
+  socket = current;
+
+  current.addEventListener("open", () => {
+    if (socket !== current) return;
+    clearSocketReconnect();
+    void checkRemoteDocument();
+  });
+  current.addEventListener("message", event => {
+    if (socket !== current) return;
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
     if (message.type !== "document" || message.hash === baseHash) return;
@@ -341,23 +383,70 @@ function connectSocket() {
     }
     void checkRemoteDocument();
   });
-  socket.addEventListener("close", () => {
+  current.addEventListener("close", () => {
+    if (socket !== current) return;
+    socket = null;
     status(dirty ? "pending" : "offline", dirty ? "等待保存" : "实时连接中断");
-    setTimeout(connectSocket, 2500);
+    scheduleSocketReconnect();
   });
-  socket.addEventListener("error", () => socket.close());
+  current.addEventListener("error", () => {
+    if (current.readyState < WebSocket.CLOSING) current.close();
+  });
 }
-connectSocket();
 
-// Reconcile after returning from a suspended/background tab; WebSocket messages
-// may have been missed while the browser or mobile OS was asleep.
+function resetSocketIdleTimer() {
+  clearTimeout(idleTimer);
+  if (document.visibilityState !== "visible") return;
+  idleTimer = setTimeout(() => {
+    // Do not release the socket while edits are waiting to be saved.
+    if (dirty || saving || remoteConflict) {
+      resetSocketIdleTimer();
+      return;
+    }
+    closeSocket("idle");
+    status("offline", "实时连接已暂停");
+  }, SOCKET_IDLE_MS);
+}
+
+function resumeSocket() {
+  if (document.visibilityState !== "visible") return;
+  socketPaused = false;
+  clearSocketReconnect();
+  connectSocket();
+  void checkRemoteDocument();
+  resetSocketIdleTimer();
+}
+
+function noteUserActivity() {
+  if (document.visibilityState !== "visible") return;
+  if (socketPaused) resumeSocket();
+  else if (!socket || socket.readyState === WebSocket.CLOSED) connectSocket();
+  resetSocketIdleTimer();
+}
+
+for (const eventName of ["pointerdown", "keydown", "touchstart", "input", "wheel"]) {
+  document.addEventListener(eventName, noteUserActivity, { passive: true });
+}
+
+resumeSocket();
+
+// Release the socket while this tab is hidden. Reconnect and reconcile as soon
+// as the user returns; pageshow also covers back/forward-cache restoration.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
-    void checkRemoteDocument();
-  } else if (dirty && !saving && !remoteConflict) {
-    clearTimeout(saveTimer);
-    void saveDocument();
+    resumeSocket();
+  } else {
+    clearTimeout(idleTimer);
+    if (dirty && !saving && !remoteConflict) {
+      clearTimeout(saveTimer);
+      void saveDocument();
+    }
+    closeSocket("tab-hidden");
   }
+});
+
+window.addEventListener("pageshow", () => {
+  if (document.visibilityState === "visible") resumeSocket();
 });
 
 // Best-effort last chance for small pending documents. Browsers limit keepalive
