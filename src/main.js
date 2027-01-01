@@ -317,7 +317,7 @@ async function checkRemoteDocument() {
       if (dirty) showConflict(remote);
       else applyRemoteDocument(remote, "已同步其他设备修改");
     } catch {
-      syncStatus("warning", "远端检查失败");
+      syncStatus("warning", "检查失败");
     }
   })();
 
@@ -348,7 +348,7 @@ function connectSocket() {
   if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) return;
 
   clearSocketReconnect();
-  syncStatus("connecting", "正在连接实时同步");
+  syncStatus("connecting", "同步连接中");
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const current = new WebSocket(protocol + "//" + location.host + BASE + "ws");
   socket = current;
@@ -356,7 +356,7 @@ function connectSocket() {
   current.addEventListener("open", () => {
     if (socket !== current) return;
     clearSocketReconnect();
-    syncStatus("connected", "实时同步正常");
+    syncStatus("connected", "实时同步");
     void checkRemoteDocument();
   });
   current.addEventListener("message", event => {
@@ -374,10 +374,10 @@ function connectSocket() {
     if (socket !== current) return;
     socket = null;
     if (document.visibilityState !== "visible") {
-      syncStatus("paused", "后台已暂停实时同步");
+      syncStatus("paused", "后台暂停");
       return;
     }
-    syncStatus("disconnected", "实时同步中断，正在重连");
+    syncStatus("disconnected", "同步中断 · 重连中");
     if (!socketReconnectTimer) {
       socketReconnectTimer = setTimeout(() => {
         socketReconnectTimer = null;
