@@ -10,7 +10,7 @@ app.innerHTML = `
     <header class="topbar">
       <div class="brand"><span class="brand-mark">贴</span><div><h1>随手贴</h1><p>文字 · 图片 · 文件 · 自动保存</p></div></div>
       <div class="top-actions">
-        <span id="save-state" class="save-state"><i></i>正在连接</span>
+        <span id="save-state" class="save-state"><i></i>正在连接</span><span id="sync-state" class="sync-state" role="status" aria-live="polite">正在连接实时同步</span>
         <button id="upload-attachment" class="icon-button upload-button" type="button">＋ 附件</button><input id="attachment-input" type="file" multiple hidden accept=".pdf,.txt,.md,.markdown,.csv,.tsv,.log,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.json,.xml,.yaml,.yml,.ini,.conf,.zip,.7z,.rar,.tar,.gz,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.mkv,.webm,.avi,.3gp,.png,.jpg,.jpeg,.webp,.gif,.avif,.heic"><button id="clear-all" class="icon-button" type="button" title="清空全部内容" aria-label="清空全部内容">清空</button>
       </div>
     </header>
@@ -51,6 +51,11 @@ function status(kind, label) {
   statusEl.className = "save-state " + kind;
   statusEl.querySelector("i").textContent = "";
   statusEl.lastChild.textContent = label;
+}
+function syncStatus(kind, label) {
+  const syncEl = document.querySelector("#sync-state");
+  syncEl.className = "sync-state " + kind;
+  syncEl.textContent = label;
 }
 function toast(message) {
   toastEl.textContent = message;
@@ -327,13 +332,10 @@ async function checkRemoteDocument() {
   }
 }
 
-// Manage the WebSocket as a page lifecycle resource. Hidden tabs and long-idle
-// tabs release the connection; returning to the tab or interacting reconnects it.
+// Keep real-time notifications separate from the document save state.
+// HTTP saves continue to work while this optional WebSocket is disconnected.
 let socket = null;
 let socketReconnectTimer = null;
-let socketPaused = false;
-let idleTimer = null;
-const SOCKET_IDLE_MS = 5 * 60 * 1000;
 const SOCKET_RECONNECT_MS = 2500;
 
 function clearSocketReconnect() {
@@ -341,28 +343,12 @@ function clearSocketReconnect() {
   socketReconnectTimer = null;
 }
 
-function closeSocket(reason = "idle") {
-  socketPaused = true;
-  clearSocketReconnect();
-  const current = socket;
-  socket = null;
-  if (current && current.readyState < WebSocket.CLOSING) {
-    current.close(1000, reason);
-  }
-}
-
-function scheduleSocketReconnect() {
-  if (socketPaused || document.visibilityState !== "visible" || socketReconnectTimer) return;
-  socketReconnectTimer = setTimeout(() => {
-    socketReconnectTimer = null;
-    connectSocket();
-  }, SOCKET_RECONNECT_MS);
-}
-
 function connectSocket() {
-  if (socketPaused || document.visibilityState !== "visible") return;
+  if (document.visibilityState !== "visible") return;
   if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) return;
 
+  clearSocketReconnect();
+  syncStatus("connecting", "正在连接实时同步");
   const protocol = location.protocol === "https:" ? "wss:" : "ws:";
   const current = new WebSocket(protocol + "//" + location.host + BASE + "ws");
   socket = current;
@@ -370,6 +356,7 @@ function connectSocket() {
   current.addEventListener("open", () => {
     if (socket !== current) return;
     clearSocketReconnect();
+    syncStatus("connected", "实时同步正常");
     void checkRemoteDocument();
   });
   current.addEventListener("message", event => {
@@ -386,62 +373,54 @@ function connectSocket() {
   current.addEventListener("close", () => {
     if (socket !== current) return;
     socket = null;
-    status(dirty ? "pending" : "offline", dirty ? "等待保存" : "实时连接中断");
-    scheduleSocketReconnect();
+    if (document.visibilityState !== "visible") {
+      syncStatus("paused", "后台已暂停实时同步");
+      return;
+    }
+    syncStatus("disconnected", "实时同步中断，正在重连");
+    if (!socketReconnectTimer) {
+      socketReconnectTimer = setTimeout(() => {
+        socketReconnectTimer = null;
+        connectSocket();
+      }, SOCKET_RECONNECT_MS);
+    }
   });
   current.addEventListener("error", () => {
-    if (current.readyState < WebSocket.CLOSING) current.close();
+    if (socket === current && current.readyState < WebSocket.CLOSING) current.close();
   });
 }
 
-function resetSocketIdleTimer() {
-  clearTimeout(idleTimer);
-  if (document.visibilityState !== "visible") return;
-  idleTimer = setTimeout(() => {
-    // Do not release the socket while edits are waiting to be saved.
-    if (dirty || saving || remoteConflict) {
-      resetSocketIdleTimer();
-      return;
-    }
-    closeSocket("idle");
-    status("offline", "实时连接已暂停");
-  }, SOCKET_IDLE_MS);
+function pauseSocket() {
+  clearSocketReconnect();
+  const current = socket;
+  socket = null;
+  if (current && current.readyState < WebSocket.CLOSING) current.close(1000, "tab-hidden");
+  syncStatus("paused", "后台已暂停实时同步");
 }
 
 function resumeSocket() {
   if (document.visibilityState !== "visible") return;
-  socketPaused = false;
-  clearSocketReconnect();
+  if (socket?.readyState === WebSocket.OPEN) {
+    syncStatus("connected", "实时同步正常");
+    void checkRemoteDocument();
+    return;
+  }
   connectSocket();
-  void checkRemoteDocument();
-  resetSocketIdleTimer();
-}
-
-function noteUserActivity() {
-  if (document.visibilityState !== "visible") return;
-  if (socketPaused) resumeSocket();
-  else if (!socket || socket.readyState === WebSocket.CLOSED) connectSocket();
-  resetSocketIdleTimer();
-}
-
-for (const eventName of ["pointerdown", "keydown", "touchstart", "input", "wheel"]) {
-  document.addEventListener(eventName, noteUserActivity, { passive: true });
 }
 
 resumeSocket();
 
-// Release the socket while this tab is hidden. Reconnect and reconcile as soon
-// as the user returns; pageshow also covers back/forward-cache restoration.
+// Background tabs do not need a persistent WebSocket. Reconcile over HTTP
+// after the connection is re-established when the page becomes visible again.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     resumeSocket();
   } else {
-    clearTimeout(idleTimer);
     if (dirty && !saving && !remoteConflict) {
       clearTimeout(saveTimer);
       void saveDocument();
     }
-    closeSocket("tab-hidden");
+    pauseSocket();
   }
 });
 
