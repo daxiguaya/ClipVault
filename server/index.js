@@ -310,6 +310,7 @@ const api = BASE_PATH + "api";
 const memoryStorage = multer.memoryStorage();
 const upload = multer({
   storage: memoryStorage,
+  defParamCharset: "utf8",
   limits: { fileSize: MAX_IMAGE_MB * 1024 * 1024, files: 1 },
   fileFilter(_req, file, cb) {
     const ext = path.extname(file.originalname).toLowerCase();
@@ -319,6 +320,7 @@ const upload = multer({
 });
 const uploadAttachment = multer({
   storage: memoryStorage,
+  defParamCharset: "utf8",
   limits: { fileSize: MAX_ATTACHMENT_MB * 1024 * 1024, files: 1 },
   fileFilter(_req, file, cb) {
     cb(null, ALLOWED_ATTACHMENT_EXTENSIONS.has(path.extname(file.originalname).toLowerCase()));
