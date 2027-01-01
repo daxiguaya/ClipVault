@@ -80,4 +80,14 @@ jobs:
           printf '%s' "$ATTACHMENT" | node -e 'const x=JSON.parse(require("fs").readFileSync(0,"utf8")); if(x.markdown !== "[["+x.filename+"]]") process.exit(1)'
           curl -fsS "http://127.0.0.1:3088/clipvault/api/attachments/$ATTACHMENT_NAME" -o "$RUNNER_TEMP/downloaded.txt"
           cmp "$RUNNER_TEMP/readme.txt" "$RUNNER_TEMP/downloaded.txt"
-          printf 'attachment upload/download passed\n'
+
+          # UTF-8 filenames must survive multipart parsing and be preserved on disk/API.
+          cp "$RUNNER_TEMP/readme.txt" "$RUNNER_TEMP/中文测试文档.txt"
+          UTF8_ATTACHMENT=$(curl -fsS -X POST http://127.0.0.1:3088/clipvault/api/attachments \
+            -F "attachment=@$RUNNER_TEMP/中文测试文档.txt;type=text/plain")
+          UTF8_NAME=$(printf '%s' "$UTF8_ATTACHMENT" | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).filename')
+          printf '%s' "$UTF8_NAME" | grep -F -- "中文测试文档.txt" >/dev/null
+          printf '%s' "$UTF8_ATTACHMENT" | node -e 'const x=JSON.parse(require("fs").readFileSync(0,"utf8")); if(!x.filename.endsWith("中文测试文档.txt") || x.markdown !== "[["+x.filename+"]]") process.exit(1)'
+          curl -fsS "http://127.0.0.1:3088/clipvault/api/attachments/$(node -p 'encodeURIComponent(process.argv[1])' "$UTF8_NAME")" -o "$RUNNER_TEMP/downloaded-中文.txt"
+          cmp "$RUNNER_TEMP/中文测试文档.txt" "$RUNNER_TEMP/downloaded-中文.txt"
+          printf 'ASCII and UTF-8 attachment upload/download passed\n'
